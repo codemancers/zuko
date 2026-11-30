@@ -237,6 +237,26 @@ export function searchBody(
   };
 }
 
+/** A narrower view of an object's records: the ones you own, or the ones you are assigned to. */
+export type RecordScope = 'owned' | 'assigned';
+
+/** Narrow a search request to a scope. `userId` is the signed-in person (needed for 'owned'). */
+export function scopeBody<T extends { filter_groups: { filters: unknown[] }[] }>(
+  body: T,
+  scope: RecordScope | undefined,
+  userId: string | undefined,
+): T & { assigned_to?: 'me' } {
+  if (scope === 'assigned') return { ...body, assigned_to: 'me' };
+  if (scope === 'owned' && userId) {
+    const mine = { field_path: 'owner_id', operator: 'EQUALS', value: userId };
+    return {
+      ...body,
+      filter_groups: body.filter_groups.map((g) => ({ filters: [...g.filters, mine] })),
+    };
+  }
+  return body;
+}
+
 /** The columns a table shows: every field the person can read, in order. */
 /** The fields shown as columns. Links are shown as the link columns, from the object's associations. */
 export const columnsFor = (fields: FieldDef[]) =>

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { auth } from '@/test/auth-mock';
 import { render } from '@/test/render';
 import { ApiError } from '@/lib/api';
 import type { FieldDef, ObjectDef, RecordRow } from '@/lib/records';
@@ -8,6 +9,7 @@ import { RecordsView } from './records-view';
 type Call = { path: string; init?: { method?: string; json?: unknown } };
 const api = vi.hoisted(() => vi.fn<(path: string, init?: Call['init']) => Promise<unknown>>());
 vi.mock('next/navigation', async () => (await import('@/test/navigation-mock')).navigationModule);
+vi.mock('@/lib/auth-client', async () => (await import('@/test/auth-mock')).authClientModule);
 vi.mock('@/lib/api', async () => ({
   ...(await vi.importActual<typeof import('@/lib/api')>('@/lib/api')),
   api,
@@ -504,13 +506,48 @@ async function openRecord(name: string) {
   );
 }
 
+// The requests that load the sheet's rows, not the ones that only count them for the pills.
+const listCalls = (backend: { calls: { path: string; init?: { json?: unknown } }[] }) =>
+  backend.calls.filter(
+    (c) =>
+      c.path.endsWith('/records/filter') &&
+      (c.init?.json as { include?: unknown } | undefined)?.include,
+  );
+
 describe('RecordsView', () => {
+  describe('the All and Yours pills', () => {
+    it('count both, and Yours narrows the list to the records you own', async () => {
+      auth.session = { data: { user: { id: '7' } } };
+      const backend = fakeBackend([ada(), grace()]);
+      render(<RecordsView object="contact" />);
+
+      expect(await screen.findByRole('button', { name: 'All (2)' })).toBeTruthy();
+      // The fake backend has no owners, so none of the two is yours.
+      expect(await screen.findByRole('button', { name: 'My contacts (0)' })).toBeTruthy();
+      expect(
+        listCalls(backend).some((c) => JSON.stringify(c.init?.json).includes('"owner_id"')),
+      ).toBe(false);
+
+      act(() => navigation.go('owner=me'));
+      await waitFor(() =>
+        expect(listCalls(backend).at(-1)?.init?.json).toMatchObject({
+          filter_groups: [
+            { filters: [{ field_path: 'owner_id', operator: 'EQUALS', value: '7' }] },
+          ],
+        }),
+      );
+      expect(
+        screen.getByRole('button', { name: 'My contacts (0)' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+    });
+  });
+
   it('lists the records with formatted values and a count', async () => {
     fakeBackend([ada(), grace()]);
     render(<RecordsView object="contact" />);
 
     expect(await screen.findByRole('heading', { name: 'Contacts' })).toBeTruthy();
-    expect(await screen.findByText('2 contacts')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'All (2)' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ada' })).toBeTruthy();
     expect(screen.getByText('Lovelace')).toBeTruthy();
     expect((screen.getAllByLabelText('Stage')[0] as HTMLSelectElement).value).toBe('customer');
@@ -546,7 +583,7 @@ describe('RecordsView', () => {
     expect(await screen.findByRole('button', { name: 'Add a new contact' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add sample data' }));
 
-    expect(await screen.findByText('6 contacts')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'All (6)' })).toBeTruthy();
     expect(backend.records).toHaveLength(6);
     // Each contact comes with its company, made on the way and linked: names in the sheet, not typed text.
     expect(backend.companies.map((c) => c.name)).toEqual([
@@ -565,7 +602,7 @@ describe('RecordsView', () => {
     const backend = fakeBackend([], { companies: [{ id: '50', name: 'Analytical Engines' }] });
     render(<RecordsView object="contact" />);
     await waitFor(() => fireEvent.click(screen.getByRole('button', { name: 'Add sample data' })));
-    await screen.findByText('6 contacts');
+    await screen.findByRole('button', { name: 'All (6)' });
     expect(backend.companies.filter((c) => c.name === 'Analytical Engines')).toHaveLength(1); // the existing one was linked
     expect(backend.links[backend.records[0].id]).toEqual(['50']);
   });
@@ -701,7 +738,7 @@ describe('RecordsView', () => {
       expect(await screen.findByRole('list', { name: 'Active filters' })).toBeTruthy();
       expect(screen.getByText('Score > 100')).toBeTruthy();
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Turing' })).toBeNull());
-      const request = backend.calls.filter((c) => c.path.endsWith('/records/filter')).at(-1);
+      const request = listCalls(backend).at(-1);
       expect(request?.init?.json).toMatchObject({
         filter_groups: [
           { filters: [{ field_path: 'score', operator: 'GREATER_THAN', value: 100 }] },
@@ -1799,7 +1836,7 @@ describe('RecordsView', () => {
 
       // While a dialog is open the page behind it is hidden from assistive technology.
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      expect(await screen.findByText('1 contact')).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'All (1)' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Ada' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Grace' })).toBeTruthy();
     });
@@ -1834,7 +1871,7 @@ describe('RecordsView', () => {
 
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Ada' })).toBeNull());
       expect(screen.getByRole('button', { name: 'Grace' })).toBeTruthy();
-      const search = backend.calls.find((c) => c.path.endsWith('/records/filter'));
+      const search = listCalls(backend)[0];
       expect(search?.init?.json).toMatchObject({
         filter_groups: [
           { filters: [{ field_path: 'first_name', operator: 'CONTAINS', value: 'hopp' }] },
@@ -1894,7 +1931,7 @@ describe('RecordsView', () => {
       );
       render(<RecordsView object="contact" />);
 
-      expect(await screen.findByText('230 contacts')).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'All (230)' })).toBeTruthy();
       expect(await screen.findByRole('button', { name: 'Person 230' })).toBeTruthy(); // the last one, no paging needed
       expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
       expect(screen.queryByText(/Showing/)).toBeNull();
@@ -1914,7 +1951,7 @@ describe('RecordsView', () => {
       );
       render(<RecordsView object="contact" maxRows={25} />);
 
-      expect(await screen.findByText('60 contacts')).toBeTruthy();
+      expect(await screen.findByRole('button', { name: 'All (60)' })).toBeTruthy();
       expect(
         await screen.findByText(
           /Showing the first 25 of 60 contacts. Use Cmd\+K to narrow them down./,
@@ -1934,7 +1971,7 @@ describe('RecordsView', () => {
     it('records what you do: search, sort, the open record and the add form', async () => {
       fakeBackend(people(25));
       render(<RecordsView object="contact" />);
-      await screen.findByText('25 contacts');
+      await screen.findByRole('button', { name: 'All (25)' });
 
       act(() => navigation.go('q=Person'));
       await waitFor(() => expect(navigation.params.get('q')).toBe('Person'));
@@ -1962,12 +1999,12 @@ describe('RecordsView', () => {
       const backend = fakeBackend(people(25));
       render(<RecordsView object="contact" />);
 
-      await screen.findByText('25 contacts');
+      await screen.findByRole('button', { name: 'All (25)' });
       expect(screen.getByText('Results for “person”')).toBeTruthy();
       expect(
         screen.getByRole('columnheader', { name: /First name/ }).getAttribute('aria-sort'),
       ).toBe('descending');
-      const search = backend.calls.find((c) => c.path.endsWith('/records/filter'));
+      const search = listCalls(backend)[0];
       expect(search?.init?.json).toMatchObject({
         sort: { field: 'first_name', direction: 'DESC' },
         pagination: { page: 1, page_size: 100 },
@@ -2023,7 +2060,7 @@ describe('RecordsView', () => {
       const backend = fakeBackend(people(3));
       render(<RecordsView object="contact" />);
 
-      await screen.findByText('3 contacts');
+      await screen.findByRole('button', { name: 'All (3)' });
       expect(backend.calls.some((c) => c.path.includes('sort='))).toBe(false);
       expect(screen.getByRole('button', { name: 'Person 03' })).toBeTruthy();
     });

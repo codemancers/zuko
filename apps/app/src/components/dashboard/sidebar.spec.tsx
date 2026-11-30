@@ -1,7 +1,6 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '@/test/render';
-import { OBJECTS_CHANGED } from '@/lib/objects-events';
-import { auth, resetAuth } from '@/test/auth-mock';
+import { resetAuth } from '@/test/auth-mock';
 import { Sidebar } from './sidebar';
 import { Shell } from './shell';
 
@@ -29,115 +28,137 @@ beforeEach(() => {
 });
 
 describe('Sidebar', () => {
-  it('links the copilot and records, and leaves the rest as coming soon', () => {
+  it('shows only the four sections', () => {
     render(<Sidebar />);
     const main = within(screen.getByRole('navigation', { name: 'Main' }));
-
-    expect(main.getByRole('link', { name: 'Contacts' }).getAttribute('href')).toBe(
-      '/records/contact',
-    );
-    expect(main.getByRole('link', { name: 'Companies' }).getAttribute('href')).toBe(
-      '/records/company',
-    );
-    expect(main.getByRole('link', { name: 'Deals' }).getAttribute('href')).toBe('/records/deal');
-    expect(main.getByRole('link', { name: 'New chat' }).getAttribute('href')).toBe('/chat/new');
-    expect(main.getByRole('link', { name: 'Your chats' }).getAttribute('href')).toBe(
-      '/chat/history',
-    );
-    expect(main.getAllByRole('link')).toHaveLength(6);
-    expect(main.getAllByText('Soon')).toHaveLength(3);
-    // Campaigns and Tasks are real objects now, not coming-soon placeholders.
-    expect(main.queryByText('Campaigns')).toBeNull();
-    expect(main.queryByText('Tasks')).toBeNull();
-    // No dead links to objects an organization may not have yet.
-    expect(main.queryByRole('link', { name: 'Prospects' })).toBeNull();
-    expect(main.queryByRole('link', { name: 'Leads' })).toBeNull();
+    const hrefs = main.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')]);
+    expect(hrefs).toEqual([
+      ['AI', '/chat/new'],
+      ['Prospect', '/prospect/prospect'],
+      ['Reach', '/reach/campaign'],
+      ['CRM', '/records/contact'],
+      ['Tasks', '/tasks/yours'],
+      ['Profile', '/account/profile'],
+    ]);
+    expect(main.queryByText('Soon')).toBeNull();
   });
 
-  it('keeps Profile in the sidebar and closes mobile navigation after opening it', async () => {
-    auth.session = { data: { user: { id: 'user-a', name: 'Alex Morgan' } } };
-    render(
-      <Shell>
-        <p>Workspace</p>
-      </Shell>,
-    );
-    const profile = screen.getByRole('link', { name: 'Profile' });
-    expect(profile.closest('nav')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Org settings' })).toBeNull();
-    expect(profile.getAttribute('href')).toBe('/account/profile');
-    expect(screen.queryByRole('banner')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Navigation' });
-    fireEvent.click(within(dialog).getByRole('link', { name: 'Profile' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  });
-
-  it('marks the page you are on', () => {
+  it('marks the section you are in, whichever of its pages is open', () => {
     nav.pathname = '/records/deal';
     render(<Sidebar />);
     const main = within(screen.getByRole('navigation', { name: 'Main' }));
+    expect(main.getByRole('link', { name: 'CRM' }).getAttribute('aria-current')).toBe('page');
+    expect(main.getByRole('link', { name: 'AI' }).getAttribute('aria-current')).toBeNull();
+  });
+});
 
-    expect(main.getByRole('link', { name: 'Deals' }).getAttribute('aria-current')).toBe('page');
-    expect(main.getByRole('link', { name: 'Contacts' }).getAttribute('aria-current')).toBeNull();
+describe('section tabs', () => {
+  it('shows the AI tabs on chat pages', () => {
+    nav.pathname = '/chat/history';
+    render(<Shell>x</Shell>);
+    const tabs = within(screen.getByRole('navigation', { name: 'AI sections' }));
+    expect(tabs.getByRole('link', { name: 'Your chats' }).getAttribute('aria-current')).toBe('page');
+    expect(tabs.getByRole('link', { name: 'New chat' }).getAttribute('href')).toBe('/chat/new');
+    expect(tabs.getByText('Skills')).toBeTruthy();
   });
 
-  it('lists the standard objects the organization has, prospects and leads included', async () => {
+  it('shows Contacts, Companies and Deals under CRM', () => {
+    nav.pathname = '/records/deal';
+    render(<Shell>x</Shell>);
+    const tabs = within(screen.getByRole('navigation', { name: 'CRM sections' }));
+    expect(tabs.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
+      ['Contacts', '/records/contact'],
+      ['Companies', '/records/company'],
+      ['Deals', '/records/deal'],
+    ]);
+    expect(tabs.getByRole('link', { name: 'Deals' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shows Prospects, Companies, Campaigns and Leads under Prospect', async () => {
+    nav.pathname = '/prospect/company';
     api.mockResolvedValue({
-      results: ['contact', 'company', 'deal', 'prospect', 'lead'].map((name) => ({
+      results: ['contact', 'company', 'prospect', 'lead', 'campaign'].map((name) => ({
         name,
-        plural_label: `${name[0].toUpperCase()}${name.slice(1)}s`.replace('Companys', 'Companies'),
+        label: name,
+        plural_label: `${name}s`,
         object_kind: 'STANDARD',
       })),
     });
-    render(<Sidebar />);
-    const main = within(screen.getByRole('navigation', { name: 'Main' }));
-    expect((await main.findByRole('link', { name: 'Prospects' })).getAttribute('href')).toBe(
-      '/records/prospect',
+    render(<Shell>x</Shell>);
+    const tabs = within(screen.getByRole('navigation', { name: 'Prospect sections' }));
+    expect(tabs.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
+      ['Prospects', '/prospect/prospect'],
+      ['Companies', '/prospect/company'],
+      ['Campaigns', '/prospect/campaign'],
+      ['Leads', '/prospect/lead'],
+    ]);
+    expect(tabs.getByRole('link', { name: 'Companies' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('shows Campaigns as a page under Reach, with Sequences, Channels and Meetings coming soon', () => {
+    nav.pathname = '/reach/campaign';
+    render(<Shell>x</Shell>);
+    const tabs = within(screen.getByRole('navigation', { name: 'Reach sections' }));
+    expect(tabs.getByRole('link', { name: 'Campaigns' }).getAttribute('href')).toBe(
+      '/reach/campaign',
     );
-    expect(main.getByRole('link', { name: 'Leads' }).getAttribute('href')).toBe('/records/lead');
-    expect(main.getByRole('link', { name: 'Companies' }).getAttribute('href')).toBe(
-      '/records/company',
+    expect(tabs.getByRole('link', { name: 'Campaigns' }).getAttribute('aria-current')).toBe('page');
+    expect(tabs.getAllByText('Soon')).toHaveLength(3);
+    for (const name of ['Sequences', 'Channels', 'Meetings']) expect(tabs.getByText(name)).toBeTruthy();
+  });
+
+  it('makes Tasks its own section, not CRM', () => {
+    nav.pathname = '/records/task';
+    render(
+      <>
+        <Sidebar />
+        <Shell>x</Shell>
+      </>,
+    );
+    const main = within(screen.getAllByRole('navigation', { name: 'Main' })[0]);
+    expect(main.getByRole('link', { name: 'Tasks' }).getAttribute('aria-current')).toBe('page');
+    expect(main.getByRole('link', { name: 'CRM' }).getAttribute('aria-current')).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Tasks sections' })).toBeTruthy();
+  });
+
+  it('shows Profile and Connections under Profile', () => {
+    nav.pathname = '/account/connections';
+    render(<Shell>x</Shell>);
+    const tabs = within(screen.getByRole('navigation', { name: 'Profile sections' }));
+    expect(tabs.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
+      ['Profile', '/account/profile'],
+      ['Connections', '/account/connections'],
+    ]);
+    expect(tabs.getByRole('link', { name: 'Connections' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    // The title follows the open tab.
+    expect(screen.getAllByText('Connections')).toHaveLength(2);
+  });
+
+  it('shows Mine, Collaborating and All under Tasks', () => {
+    nav.pathname = '/tasks/collaborating';
+    render(<Shell>x</Shell>);
+    const tabs = within(screen.getByRole('navigation', { name: 'Tasks sections' }));
+    expect(tabs.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
+      ['Mine', '/tasks/yours'],
+      ['Collaborating', '/tasks/collaborating'],
+      ['All', '/tasks/all'],
+    ]);
+    expect(tabs.getByRole('link', { name: 'Collaborating' }).getAttribute('aria-current')).toBe(
+      'page',
     );
   });
 
-  it("lists the organization's own objects under Records, and follows when one is made", async () => {
-    const standard = { name: 'contact', plural_label: 'Contacts', object_kind: 'STANDARD' };
-    api.mockResolvedValue({
-      results: [standard, { name: 'project', plural_label: 'Projects', object_kind: 'CUSTOM' }],
-    });
-    render(<Sidebar />);
-    const main = within(screen.getByRole('navigation', { name: 'Main' }));
-
-    expect((await main.findByRole('link', { name: 'Projects' })).getAttribute('href')).toBe(
-      '/records/project',
-    );
-    expect(main.getAllByRole('link', { name: 'Contacts' })).toHaveLength(1); // the standard ones are not listed twice
-
-    api.mockResolvedValue({
-      results: [
-        standard,
-        { name: 'project', plural_label: 'Projects', object_kind: 'CUSTOM' },
-        { name: 'task', plural_label: 'Tasks', object_kind: 'CUSTOM' },
-      ],
-    });
-    act(() => {
-      window.dispatchEvent(new Event(OBJECTS_CHANGED));
-    });
-    expect(await main.findByRole('link', { name: 'Tasks' })).toBeTruthy();
-  });
-
-  it('copes with the objects not loading', async () => {
-    api.mockRejectedValue(new Error('signed out'));
-    render(<Sidebar />);
-    await waitFor(() => expect(api).toHaveBeenCalled());
-    expect(
-      within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link'),
-    ).toHaveLength(6);
+  it('has no tabs outside a section', () => {
+    nav.pathname = '/dashboard';
+    render(<Shell>x</Shell>);
+    expect(screen.queryByRole('navigation', { name: /sections$/ })).toBeNull();
   });
 });
 
 describe('mobile navigation', () => {
-  it('opens the full navigation and closes after following a record link', async () => {
+  it('opens the full navigation and closes after following a section link', async () => {
     render(
       <Shell>
         <p>Workspace</p>
@@ -147,7 +168,7 @@ describe('mobile navigation', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Navigation' });
     expect(within(dialog).getByRole('button', { name: /Organization:/ })).toBeTruthy();
     expect(within(dialog).queryByRole('link', { name: 'Org settings' })).toBeNull();
-    fireEvent.click(within(dialog).getByRole('link', { name: 'Contacts' }));
+    fireEvent.click(within(dialog).getByRole('link', { name: 'Profile' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull());
   });
 

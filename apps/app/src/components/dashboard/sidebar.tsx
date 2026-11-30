@@ -1,106 +1,33 @@
 'use client';
 
 import Link from 'next/link';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { objectListQuery } from '@/lib/queries';
 import { usePathname } from 'next/navigation';
-import { useEffect, useSyncExternalStore } from 'react';
-import {
-  Calendar,
-  PanelLeftClose,
-  PanelLeftOpen,
-  MessagesSquare,
-  Radio,
-  Sparkles,
-  UserRound,
-  Wand2,
-  type LucideIcon,
-} from 'lucide-react';
+import { useSyncExternalStore } from 'react';
+import { PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
 import { CommandMenuTrigger } from '@/components/dashboard/command-menu';
 import { Brand } from '@/components/brand';
 import { OrgSwitcher } from '@/components/dashboard/org-switcher';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { OBJECTS_CHANGED } from '@/lib/objects-events';
-import { getObjectIcon } from '@/components/records/object-icons';
+import { sectionFor, sections } from '@/components/dashboard/sections';
 import { cn } from '@/lib/utils';
 
-type NavItem = { label: string; icon: LucideIcon; href?: string };
-type NavSection = { title?: string; items: NavItem[] };
-
-const sections: NavSection[] = [
-  {
-    title: 'AI',
-    items: [
-      { label: 'New chat', icon: Sparkles, href: '/chat/new' },
-      { label: 'Your chats', icon: MessagesSquare, href: '/chat/history' },
-      { label: 'Skills', icon: Wand2 },
-    ],
-  },
-  {
-    title: 'Reach',
-    items: [
-      { label: 'Channels', icon: Radio },
-    ],
-  },
-  {
-    title: 'Records',
-    items: [
-      { label: 'Contacts', icon: getObjectIcon('contact'), href: '/records/contact' },
-      { label: 'Companies', icon: getObjectIcon('company'), href: '/records/company' },
-      { label: 'Deals', icon: getObjectIcon('deal'), href: '/records/deal' },
-    ],
-  },
-  {
-    items: [
-      { label: 'Meetings', icon: Calendar },
-      { label: 'Profile', icon: UserRound, href: '/account/profile' },
-    ],
-  },
-];
-
-// Put the working record tools before the sections that are still coming soon.
-sections.sort((a, b) => Number(b.title === 'Records') - Number(a.title === 'Records'));
-
 const STORAGE_KEY = 'zuko:sidebar-collapsed';
-
-// Destinations that are not built yet render as disabled rows with a "Soon" pill.
-function SoonItem({ label, icon: Icon, collapsed }: NavItem & { collapsed: boolean }) {
-  return (
-    <li>
-      <span
-        aria-disabled="true"
-        title={collapsed ? `${label} (Soon)` : undefined}
-        className={cn(
-          'flex h-8 cursor-not-allowed items-center gap-2 rounded-md px-2 text-sm text-sidebar-foreground/50',
-          collapsed && 'justify-center px-0',
-        )}
-      >
-        <Icon className="size-4 shrink-0" aria-hidden />
-        {collapsed ? (
-          <span className="sr-only">{label} (Soon)</span>
-        ) : (
-          <>
-            <span className="flex-1 truncate">{label}</span>
-            <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-              Soon
-            </Badge>
-          </>
-        )}
-      </span>
-    </li>
-  );
-}
 
 function LinkItem({
   label,
   icon: Icon,
   href,
+  active,
   collapsed,
   onNavigate,
-}: NavItem & { href: string; collapsed: boolean; onNavigate?: () => void }) {
-  const pathname = usePathname();
-  const active = pathname === href || pathname.startsWith(`${href}/`);
+}: {
+  label: string;
+  icon: LucideIcon;
+  href: string;
+  active: boolean;
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
   return (
     <li>
       <Link
@@ -153,37 +80,12 @@ function writeCollapsed(value: boolean) {
   listeners.forEach((listener) => listener());
 }
 
-/**
- * The organization's kinds of record, kept up to date: the standard ones it has (null until they
- * load, or if they cannot be read), then its own.
- */
-function useRecordObjects(): { standard: NavItem[] | null; custom: NavItem[] } {
-  const client = useQueryClient();
-  const { data } = useQuery(objectListQuery);
-  useEffect(() => {
-    const changed = () => {
-      void client.invalidateQueries({ queryKey: objectListQuery.queryKey });
-    };
-    window.addEventListener(OBJECTS_CHANGED, changed);
-    return () => window.removeEventListener(OBJECTS_CHANGED, changed);
-  }, [client]);
-  const items = (kind: 'STANDARD' | 'CUSTOM') =>
-    (data?.results ?? [])
-      .filter((object) => object.object_kind === kind)
-      .map((object) => ({
-        label: object.plural_label,
-        icon: getObjectIcon(object.name),
-        href: `/records/${object.name}`,
-      }));
-  const standard = items('STANDARD');
-  return { standard: standard.length > 0 ? standard : null, custom: items('CUSTOM') };
-}
-
 export function Sidebar({
   mobile = false,
   onNavigate,
 }: { mobile?: boolean; onNavigate?: () => void } = {}) {
-  const { standard, custom } = useRecordObjects();
+  const pathname = usePathname();
+  const current = sectionFor(pathname);
   // Server render and hydration use the expanded default, then the stored preference applies.
   const preference = useSyncExternalStore(subscribe, readCollapsed, () => false);
   const collapsed = !mobile && preference;
@@ -240,40 +142,20 @@ export function Sidebar({
           <CommandMenuTrigger collapsed={collapsed} />
         </div>
       )}
-      <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto p-3">
-        {sections
-          .map((section) =>
-            section.title === 'Records'
-              ? { ...section, items: [...(standard ?? section.items), ...custom] }
-              : section,
-          )
-          .map((section, i) => (
-            <div key={section.title ?? i}>
-              {section.title &&
-                (collapsed ? (
-                  <div className="mx-2 mb-2 border-t border-sidebar-border" aria-hidden />
-                ) : (
-                  <h2 className="px-2 pb-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                    {section.title}
-                  </h2>
-                ))}
-              <ul className="space-y-0.5">
-                {section.items.map((item) =>
-                  item.href ? (
-                    <LinkItem
-                      key={item.label}
-                      {...item}
-                      href={item.href}
-                      collapsed={collapsed}
-                      onNavigate={onNavigate}
-                    />
-                  ) : (
-                    <SoonItem key={item.label} {...item} collapsed={collapsed} />
-                  ),
-                )}
-              </ul>
-            </div>
+      <nav aria-label="Main" className="flex-1 overflow-y-auto p-3">
+        <ul className="space-y-0.5">
+          {sections.map((section) => (
+            <LinkItem
+              key={section.key}
+              label={section.label}
+              icon={section.icon}
+              href={section.href}
+              active={current?.key === section.key}
+              collapsed={collapsed}
+              onNavigate={onNavigate}
+            />
           ))}
+        </ul>
       </nav>
     </aside>
   );

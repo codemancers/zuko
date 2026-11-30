@@ -5,6 +5,7 @@ import { Menu } from 'lucide-react';
 import { CommandMenu, CommandMenuTrigger } from '@/components/dashboard/command-menu';
 import { Brand } from '@/components/brand';
 import { OrgGate } from '@/components/dashboard/org-switcher';
+import { SectionTabs } from '@/components/dashboard/sections';
 import { Sidebar } from '@/components/dashboard/sidebar';
 import { Button } from '@/components/ui/button';
 import {
@@ -74,6 +75,7 @@ export function Shell({
             </div>
           </div>
           <OrgGate />
+          <SectionTabs />
           <main
             className={cn(
               'w-full',
