@@ -7,8 +7,6 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useSyncExternalStore } from 'react';
 import {
   Calendar,
-  CheckSquare,
-  Megaphone,
   PanelLeftClose,
   PanelLeftOpen,
   MessagesSquare,
@@ -42,7 +40,6 @@ const sections: NavSection[] = [
   {
     title: 'Reach',
     items: [
-      { label: 'Campaigns', icon: Megaphone },
       { label: 'Channels', icon: Radio },
     ],
   },
@@ -57,7 +54,6 @@ const sections: NavSection[] = [
   {
     items: [
       { label: 'Meetings', icon: Calendar },
-      { label: 'Tasks', icon: CheckSquare },
       { label: 'Profile', icon: UserRound, href: '/account/profile' },
     ],
   },

@@ -45,8 +45,10 @@ describe('Sidebar', () => {
       '/chat/history',
     );
     expect(main.getAllByRole('link')).toHaveLength(6);
-    expect(main.getByText('Campaigns').closest('[aria-disabled="true"]')).toBeTruthy();
-    expect(main.getAllByText('Soon')).toHaveLength(5);
+    expect(main.getAllByText('Soon')).toHaveLength(3);
+    // Campaigns and Tasks are real objects now, not coming-soon placeholders.
+    expect(main.queryByText('Campaigns')).toBeNull();
+    expect(main.queryByText('Tasks')).toBeNull();
     // No dead links to objects an organization may not have yet.
     expect(main.queryByRole('link', { name: 'Prospects' })).toBeNull();
     expect(main.queryByRole('link', { name: 'Leads' })).toBeNull();
