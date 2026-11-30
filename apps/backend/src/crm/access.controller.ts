@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AccessService } from './access.service';
+import { AssignmentsService } from './assignments.service';
 import { Crm, CrmContextGuard, type RequestContext } from './context';
 import { SharesService } from './shares.service';
 
@@ -9,6 +10,7 @@ export class AccessController {
   constructor(
     private readonly access: AccessService,
     private readonly shares: SharesService,
+    private readonly assignments: AssignmentsService,
   ) {}
 
   @Get('access/roles')
@@ -44,5 +46,25 @@ export class AccessController {
     @Param('shareId') shareId: string,
   ) {
     return this.shares.remove(ctx, object, id, shareId);
+  }
+
+  @Get('objects/:object/records/:id/assignments')
+  listAssignments(@Crm() ctx: RequestContext, @Param('object') object: string, @Param('id') id: string) {
+    return this.assignments.list(ctx, object, id);
+  }
+
+  @Post('objects/:object/records/:id/assignments')
+  assign(@Crm() ctx: RequestContext, @Param('object') object: string, @Param('id') id: string, @Body() body: unknown) {
+    return this.assignments.assign(ctx, object, id, body);
+  }
+
+  @Delete('objects/:object/records/:id/assignments/:userId')
+  unassign(
+    @Crm() ctx: RequestContext,
+    @Param('object') object: string,
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.assignments.unassign(ctx, object, id, userId);
   }
 }

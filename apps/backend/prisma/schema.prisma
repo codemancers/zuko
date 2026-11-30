@@ -32,6 +32,7 @@ model User {
   ancestorOf         MemberHierarchy[]   @relation("HierarchyAncestor")
   descendantOf       MemberHierarchy[]   @relation("HierarchyDescendant")
   recordShares       RecordShare[]
+  recordAssignments  RecordAssignment[]
   oauthclients       OauthClient[]
   recordComments     RecordComment[]
   oauthrefreshtokens OauthRefreshToken[]
@@ -226,6 +227,7 @@ model ObjectRecord {
   asSource    Association[]      @relation("AssociationSource")
   asTarget    Association[]      @relation("AssociationTarget")
   shares      RecordShare[]
+  assignments RecordAssignment[]
   files       RecordFile[]
   enrichments RecordEnrichment[]
   comments    RecordComment[]
@@ -467,6 +469,24 @@ model RecordShare {
   @@index([organizationId, userId])
   @@index([organizationId, teamId])
   @@map("record_share")
+}
+
+// Who is working on a record, and in what part: any number of members per record, one
+// row per member. Holding a role also grants access to the record (see visibilitySql).
+model RecordAssignment {
+  id             BigInt       @id @default(autoincrement())
+  organizationId BigInt       @map("organization_id")
+  recordId       BigInt       @map("record_id")
+  record         ObjectRecord @relation(fields: [organizationId, recordId], references: [organizationId, id], onDelete: Cascade)
+  userId         BigInt       @map("user_id")
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String // ASSIGNEE | REVIEWER | COLLABORATOR | OBSERVER
+  createdBy      BigInt?      @map("created_by")
+  createdAt      DateTime     @default(dbgenerated("timezone('utc'::text, now())")) @map("created_at")
+
+  @@unique([organizationId, recordId, userId])
+  @@index([organizationId, userId])
+  @@map("record_assignment")
 }
 
 // ---------------------------------------------------------------------------

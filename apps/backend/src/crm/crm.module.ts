@@ -19,6 +19,7 @@ import { RecordFilesService } from './record-files.service';
 import { RecordsQueryService } from './records-query.service';
 import { RecordsService } from './records.service';
 import { SchemaService } from './schema.service';
+import { AssignmentsService } from './assignments.service';
 import { SharesService } from './shares.service';
 
 @Module({
@@ -49,6 +50,7 @@ import { SharesService } from './shares.service';
     RecordsQueryService,
     AccessService,
     SharesService,
+    AssignmentsService,
     DirectoryService,
     CrmContextGuard,
     HarnessGrantsService,

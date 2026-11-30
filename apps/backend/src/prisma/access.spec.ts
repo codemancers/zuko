@@ -172,4 +172,39 @@ describe.skipIf(!url)('record access', () => {
       expect(await inA((tx) => tx.recordShare.count({ where: { recordId: rec.id } }))).toBe(0);
     });
   });
+  describe('record_assignment', () => {
+    const assignment = (overrides: Record<string, unknown> = {}) => ({
+      organizationId: orgA,
+      recordId: recordA,
+      userId: memberA,
+      role: 'ASSIGNEE',
+      ...overrides,
+    });
+
+    it('assigns a member once, with one of the known roles', async () => {
+      await inA((tx) => tx.recordAssignment.create({ data: assignment() }));
+      await expect(inA((tx) => tx.recordAssignment.create({ data: assignment({ role: 'REVIEWER' }) }))).rejects.toThrow(UNIQUE);
+      await expect(inA((tx) => tx.recordAssignment.create({ data: assignment({ role: 'BOSS' }) }))).rejects.toThrow(CHECK);
+    });
+
+    it('rejects a user who is not a member of the organization', async () => {
+      await expect(inA((tx) => tx.recordAssignment.create({ data: assignment({ userId: outsider }) }))).rejects.toThrow(FK);
+    });
+
+    it('is private to its tenant and cannot point at another tenant\'s record', async () => {
+      expect(await inB((tx) => tx.recordAssignment.count())).toBe(0);
+      await expect(
+        inB((tx) => tx.recordAssignment.create({ data: assignment({ organizationId: orgB, userId: outsider }) })),
+      ).rejects.toThrow(FK);
+    });
+
+    it('is removed with its record', async () => {
+      const rec = await inA((tx) =>
+        tx.objectRecord.create({ data: { organizationId: orgA, objectTypeId: typeA, properties: {} } }),
+      );
+      await inA((tx) => tx.recordAssignment.create({ data: assignment({ recordId: rec.id }) }));
+      await inA((tx) => tx.objectRecord.delete({ where: { id: rec.id } }));
+      expect(await inA((tx) => tx.recordAssignment.count({ where: { recordId: rec.id } }))).toBe(0);
+    });
+  });
 });
