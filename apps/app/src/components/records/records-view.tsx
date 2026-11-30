@@ -16,7 +16,6 @@ import {
   LoaderCircle,
   Plus,
   RefreshCw,
-  SearchX,
   Settings,
 } from 'lucide-react';
 import { AddFieldDrawer } from '@/components/records/add-field-drawer';
@@ -300,7 +299,7 @@ export function RecordsView({
   object,
   maxRows = MAX_ROWS,
   showTitle = true,
-  scope,
+  scope: fixedScope,
 }: {
   object: string;
   maxRows?: number;
@@ -365,6 +364,10 @@ export function RecordsView({
 
   // What the URL says. Anything invalid in it (a typo, a stale link) is ignored.
   const search = searchParams.get('q')?.trim() ?? '';
+  // "Yours" narrows the sheet to the records you own. A page with its own scope (the task tabs)
+  // has no such choice.
+  const mine = !fixedScope && searchParams.get('owner') === 'me';
+  const scope: RecordScope | undefined = fixedScope ?? (mine ? 'owned' : undefined);
   const sortField = searchParams.get('sort');
   const sortOrder = searchParams.get('order') === 'desc' ? 'desc' : 'asc';
   const openParam = searchParams.get('open');
@@ -434,6 +437,37 @@ export function RecordsView({
     : recordsQuery.data;
   const rows = loaded?.rows ?? NO_ROWS;
   const total = loaded?.total ?? 0;
+
+  // How many records there are with and without "Yours", under the same search and filters.
+  const counts = useQueries({
+    queries: (['all', 'mine'] as const).map((which) => ({
+      queryKey: [
+        'record-count',
+        object,
+        which,
+        def?.version,
+        search,
+        JSON.stringify(filters),
+        userId,
+        reload,
+        schemaReload,
+      ],
+      enabled: !!def && !fixedScope && (which === 'all' || !!userId),
+      placeholderData: keepPreviousData,
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        (
+          await api<RecordsPage>(`/api/v1/objects/${object}/records/filter`, {
+            method: 'POST',
+            signal,
+            json: scopeBody(
+              searchBody(def!.fields, search, 1, 1, null, filters),
+              which === 'mine' ? 'owned' : undefined,
+              userId,
+            ),
+          })
+        ).metadata.total_elements,
+    })),
+  });
 
   const facetFields = useMemo(
     () => (def?.fields ?? []).filter((field) => headerFilterKind(field) === 'values'),
@@ -1190,51 +1224,60 @@ export function RecordsView({
     }
   }
 
-  const emptyState =
-    search || filters.length > 0 ? (
-      <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-16 text-center">
-        <div className="mb-1 flex size-12 items-center justify-center rounded-2xl border bg-muted/40">
-          <SearchX className="size-5 text-muted-foreground" aria-hidden />
-        </div>
-        <h2 className="text-base font-semibold">No matching records</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          No {def.plural_label.toLowerCase()} match {search ? `“${search}”` : 'the filters'}
-          {search && filters.length > 0 ? ' and the filters' : ''}.
-        </p>
-        <Button
-          variant="outline"
-          className="mt-1"
-          onClick={() => {
-            update({ q: null, f: null });
-          }}
-        >
-          Clear search and filters
-        </Button>
-      </div>
-    ) : (
-      <p data-empty-records className="sticky left-4 flex h-full w-fit items-center gap-1 text-left text-sm">
-        <Button
-          variant="link"
-          className="h-auto p-0 underline underline-offset-4"
-          onClick={openCreate}
-        >
-          Add a new {label}
-        </Button>
-        {sample && (
-          <>
-            {' or '}
-            <Button
-              variant="link"
-              className="h-auto p-0 underline underline-offset-4"
-              disabled={seeding}
-              onClick={addSamples}
-            >
-              {seeding ? 'Adding…' : 'Add sample data'}
-            </Button>
-          </>
-        )}
-      </p>
-    );
+  // One blank slate for every empty sheet: a line in the first row, with what you can do next.
+  const narrowed = !!search || filters.length > 0 || mine;
+  const emptyState = (
+    <p
+      data-empty-records
+      className="sticky left-4 flex h-full w-fit items-center gap-1 text-left text-sm"
+    >
+      {narrowed ? (
+        <>
+          <span className="text-muted-foreground">
+            {mine && !search && filters.length === 0
+              ? `You don't own any ${def.plural_label.toLowerCase()} yet.`
+              : `No ${def.plural_label.toLowerCase()} match ${search ? `“${search}”` : 'the filters'}${
+                  search && (filters.length > 0 || mine) ? ' and the filters' : ''
+                }.`}
+          </span>
+          <Button
+            variant="link"
+            className="h-auto p-0 underline underline-offset-4"
+            onClick={() => {
+              update({ q: null, f: null, owner: null });
+            }}
+          >
+            {mine && !search && filters.length === 0
+              ? `Show all ${def.plural_label.toLowerCase()}`
+              : 'Clear search and filters'}
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button
+            variant="link"
+            className="h-auto p-0 underline underline-offset-4"
+            onClick={openCreate}
+          >
+            Add a new {label}
+          </Button>
+          {sample && (
+            <>
+              {' or '}
+              <Button
+                variant="link"
+                className="h-auto p-0 underline underline-offset-4"
+                disabled={seeding}
+                onClick={addSamples}
+              >
+                {seeding ? 'Adding…' : 'Add sample data'}
+              </Button>
+            </>
+          )}
+        </>
+      )}
+    </p>
+  );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1249,11 +1292,38 @@ export function RecordsView({
             >
               {def.plural_label}
             </h1>
-            <p aria-live="polite" className="min-h-5 text-xs text-muted-foreground sm:text-sm">
-              {loaded?.rows
-                ? `${total} ${total === 1 ? label : def.plural_label.toLowerCase()}`
-                : ' '}
-            </p>
+            {fixedScope ? (
+              <p aria-live="polite" className="min-h-5 text-xs text-muted-foreground sm:text-sm">
+                {loaded?.rows
+                  ? `${total} ${total === 1 ? label : def.plural_label.toLowerCase()}`
+                  : ' '}
+              </p>
+            ) : (
+              <fieldset aria-label="Show" className="flex min-h-7 items-center gap-2">
+                {(
+                  [
+                    { key: 'all', label: 'All', active: !mine },
+                    { key: 'mine', label: `My ${def.plural_label.toLowerCase()}`, active: mine },
+                  ] as const
+                ).map((pill, index) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    aria-pressed={pill.active}
+                    onClick={() => update({ owner: pill.key === 'mine' ? 'me' : null })}
+                    className={cn(
+                      'cursor-pointer rounded-full px-3 py-1 text-[13px] transition-colors',
+                      pill.active
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                    )}
+                  >
+                    {pill.label}
+                    {counts[index].data !== undefined && ` (${counts[index].data})`}
+                  </button>
+                ))}
+              </fieldset>
+            )}
           </div>
         </div>
         <Button onClick={openCreate} className="shrink-0">
