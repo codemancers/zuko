@@ -18,6 +18,10 @@ export default defineTool({
     sort: z
       .object({ field: z.string(), direction: z.enum(['ASC', 'DESC', 'asc', 'desc']) })
       .optional(),
+    assigned_to: z
+      .string()
+      .optional()
+      .describe('Only records this member is assigned to, in any role: "me" for yourself, or a user id from list_members. Use it to find your tasks.'),
     include_links: z
       .boolean()
       .optional()
@@ -26,6 +30,7 @@ export default defineTool({
   execute: (input, ctx) =>
     crmRequest(ctx, 'POST', recordsPath(input.object) + '/filter', {
       filter_groups: input.filter_groups,
+      assigned_to: input.assigned_to,
       pagination: input.pagination,
       sort: input.sort,
       include: input.include_links ? ['associations'] : [],

@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AccessService } from './access.service';
 import { AssignmentsService } from './assignments.service';
-import { Crm, CrmContextGuard, type RequestContext } from './context';
+import { Crm, CrmContextGuard, HarnessAccess, type RequestContext } from './context';
 import { SharesService } from './shares.service';
 
 @Controller('v1')
@@ -49,16 +49,19 @@ export class AccessController {
   }
 
   @Get('objects/:object/records/:id/assignments')
+  @HarnessAccess('records:read')
   listAssignments(@Crm() ctx: RequestContext, @Param('object') object: string, @Param('id') id: string) {
     return this.assignments.list(ctx, object, id);
   }
 
   @Post('objects/:object/records/:id/assignments')
+  @HarnessAccess('records:write')
   assign(@Crm() ctx: RequestContext, @Param('object') object: string, @Param('id') id: string, @Body() body: unknown) {
     return this.assignments.assign(ctx, object, id, body);
   }
 
   @Delete('objects/:object/records/:id/assignments/:userId')
+  @HarnessAccess('records:write')
   unassign(
     @Crm() ctx: RequestContext,
     @Param('object') object: string,

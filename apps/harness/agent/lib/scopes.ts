@@ -9,6 +9,7 @@ export const toolScopes: Readonly<Record<string, string>> = {
   get_record: 'records:read',
   get_record_history: 'records:read',
   list_linked_records: 'records:read',
+  list_assignments: 'records:read',
   list_comments: 'comments:read',
   get_record_activity: 'comments:read',
   add_comment: 'comments:write',
@@ -19,6 +20,8 @@ export const toolScopes: Readonly<Record<string, string>> = {
   delete_record: 'records:delete',
   link_record: 'records:write',
   unlink_record: 'records:write',
+  assign_record: 'records:write',
+  unassign_record: 'records:write',
   // Files follow the record or comment they belong to, so these use the record scopes.
   get_file: 'records:read',
   save_file: 'records:write',
