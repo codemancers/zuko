@@ -78,8 +78,8 @@ export const sections: Section[] = [
     href: '/tasks/yours',
     prefix: '/tasks',
     tabs: [
-      { label: 'Yours', href: '/tasks/yours', title: 'Your tasks' },
-      { label: 'Collaborating', href: '/tasks/collaborating', title: 'Tasks you collaborate on' },
+      { label: 'Mine', href: '/tasks/yours', title: 'My tasks' },
+      { label: 'Collaborating', href: '/tasks/collaborating', title: 'Tasks I collaborate on' },
       { label: 'All', href: '/tasks/all', title: 'All tasks' },
     ],
   },

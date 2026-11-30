@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { render } from '@/test/render';
-import { auth, resetAuth } from '@/test/auth-mock';
+import { resetAuth } from '@/test/auth-mock';
 import { Sidebar } from './sidebar';
 import { Shell } from './shell';
 
@@ -136,12 +136,12 @@ describe('section tabs', () => {
     expect(screen.getAllByText('Connections')).toHaveLength(2);
   });
 
-  it('shows Yours, Collaborating and All under Tasks', () => {
+  it('shows Mine, Collaborating and All under Tasks', () => {
     nav.pathname = '/tasks/collaborating';
     render(<Shell>x</Shell>);
     const tabs = within(screen.getByRole('navigation', { name: 'Tasks sections' }));
     expect(tabs.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
-      ['Yours', '/tasks/yours'],
+      ['Mine', '/tasks/yours'],
       ['Collaborating', '/tasks/collaborating'],
       ['All', '/tasks/all'],
     ]);
