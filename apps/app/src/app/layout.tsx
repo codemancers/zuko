@@ -1,5 +1,6 @@
 import './global.css';
 import { Geist } from 'next/font/google';
+import { DataProgress, ProgressBar } from '@/components/progress-bar';
 import { QueryProvider } from '@/components/query-provider';
 import { ThemeProvider } from '@/components/theme-provider';
 import { cn } from '@/lib/utils';
@@ -16,7 +17,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={cn('font-sans', geist.variable)} suppressHydrationWarning>
       <body>
         <ThemeProvider>
-          <QueryProvider>{children}</QueryProvider>
+          {/* Inside <body>: the progress provider injects a <style>, which React 19 rejects outside <html>. */}
+          <ProgressBar>
+            <QueryProvider>
+              <DataProgress />
+              {children}
+            </QueryProvider>
+          </ProgressBar>
         </ThemeProvider>
       </body>
     </html>
