@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { UserRound } from 'lucide-react';
 import { Shell } from '@/components/dashboard/shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,15 +29,7 @@ export default function ProfilePage() {
   const user = session.user;
   return (
     <Shell fill>
-      <div className="flex shrink-0 items-center gap-3 border-b px-4 pt-6 pb-5 sm:px-6">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-card shadow-xs">
-          <UserRound className="size-5" aria-hidden />
-        </span>
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">Account</p>
-          <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">Profile</h1>
-        </div>
-      </div>
+      <h1 className="sr-only">Profile</h1>
       <div className="min-h-0 overflow-auto p-4 sm:p-6">
         <DetailsList>
           <DetailField label="Name">{user.name}</DetailField>
@@ -47,7 +38,9 @@ export default function ProfilePage() {
             <Badge variant="secondary">{user.emailVerified ? 'Verified' : 'Unverified'}</Badge>
           </DetailField>
           <DetailField label="Member since">
-            {new Date(user.createdAt).toLocaleDateString(undefined, { dateStyle: 'long' })}
+            {new Date(user.createdAt).toLocaleDateString(undefined, {
+              dateStyle: 'long',
+            })}
           </DetailField>
         </DetailsList>
       </div>
