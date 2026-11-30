@@ -7,6 +7,7 @@ import {
   describeHistory,
   encodeFilter,
   parseFilters,
+  scopeBody,
   editFromField,
   fieldPatchBody,
   keyFromLabel,
@@ -394,5 +395,34 @@ describe('column filters', () => {
     expect(describeFilter(fields, { field: 'name', op: 'IS_NULL', value: '' })).toBe(
       'Name is empty',
     );
+  });
+});
+
+describe('scopeBody', () => {
+  const body = {
+    filter_groups: [
+      { filters: [{ field_path: 'title', operator: 'CONTAINS', value: 'a' }] },
+      { filters: [{ field_path: 'description', operator: 'CONTAINS', value: 'a' }] },
+    ],
+  };
+
+  it('narrows to records you own in every alternative, so a search cannot widen it', () => {
+    const scoped = scopeBody(body, 'owned', '7');
+    expect(scoped.filter_groups).toHaveLength(2);
+    for (const group of scoped.filter_groups) {
+      expect(group.filters).toContainEqual({
+        field_path: 'owner_id',
+        operator: 'EQUALS',
+        value: '7',
+      });
+    }
+  });
+
+  it('asks for the records you are assigned to', () => {
+    expect(scopeBody(body, 'assigned', '7')).toEqual({ ...body, assigned_to: 'me' });
+  });
+
+  it('leaves everything alone with no scope', () => {
+    expect(scopeBody(body, undefined, '7')).toBe(body);
   });
 });

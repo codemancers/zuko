@@ -61,6 +61,8 @@ import {
 } from '@/components/ui/drawer';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, ApiError } from '@/lib/api';
+import { useSession } from '@/lib/auth-client';
+import { cn } from '@/lib/utils';
 import {
   columnsFor,
   emptyValues,
@@ -72,7 +74,9 @@ import {
   propertiesFromValues,
   recordLabel,
   sameLinks,
+  scopeBody,
   searchBody,
+  type RecordScope,
   valuesFromRecord,
   type ColumnFilter,
   type FieldDef,
@@ -240,6 +244,8 @@ async function fetchAll(
   sort: Sort | null,
   filters: ColumnFilter[],
   maxRows: number,
+  scope: RecordScope | undefined,
+  userId: string | undefined,
   signal?: AbortSignal,
 ): Promise<{ rows: RecordRow[]; total: number }> {
   const base = `/api/v1/objects/${def.name}/records`;
@@ -247,12 +253,16 @@ async function fetchAll(
   let total = 0;
   for (let page = 1; ; page += 1) {
     const result =
-      search || filters.length > 0
+      search || filters.length > 0 || scope
         ? await api<RecordsPage>(`${base}/filter`, {
             method: 'POST',
             signal,
             json: {
-              ...searchBody(def.fields, search, page, FETCH_SIZE, sort, filters),
+              ...scopeBody(
+                searchBody(def.fields, search, page, FETCH_SIZE, sort, filters),
+                scope,
+                userId,
+              ),
               include: INCLUDES,
             },
           })
@@ -286,7 +296,20 @@ type FacetMeta = { headerFacets: Record<string, Map<unknown, number>> };
 const getHeaderFacets = (table: Table<RecordRow>, columnId: string) => () =>
   (table.options.meta as FacetMeta).headerFacets[columnId] ?? new Map<unknown, number>();
 
-export function RecordsView({ object, maxRows = MAX_ROWS }: { object: string; maxRows?: number }) {
+export function RecordsView({
+  object,
+  maxRows = MAX_ROWS,
+  showTitle = true,
+  scope,
+}: {
+  object: string;
+  maxRows?: number;
+  /** False when the page already shows the title (a section's tab bar does). */
+  showTitle?: boolean;
+  /** Only the records you own, or the ones you are assigned to. */
+  scope?: RecordScope;
+}) {
+  const userId = useSession().data?.user.id;
   const client = useQueryClient();
   const sheetElement = useRef<HTMLDivElement>(null);
   const creatingWithTab = useRef(false);
@@ -391,16 +414,18 @@ export function RecordsView({ object, maxRows = MAX_ROWS }: { object: string; ma
     search,
     sort,
     filters,
+    scope,
+    userId,
     reload,
     schemaReload,
   ]);
   const recordsKey = ['records', object, query, maxRows] as const;
   const recordsQuery = useQuery({
     queryKey: recordsKey,
-    enabled: !!def,
+    enabled: !!def && (scope !== 'owned' || !!userId),
     queryFn: async ({ signal }) => ({
       query,
-      ...(await fetchAll(def!, search, sort, filters, maxRows, signal)),
+      ...(await fetchAll(def!, search, sort, filters, maxRows, scope, userId, signal)),
     }),
     placeholderData: keepPreviousData,
   });
@@ -425,6 +450,8 @@ export function RecordsView({ object, maxRows = MAX_ROWS }: { object: string; ma
           def?.version,
           search,
           JSON.stringify(others),
+          scope,
+          userId,
           reload,
         ],
         queryFn: ({ signal }: { signal: AbortSignal }) =>
@@ -433,7 +460,10 @@ export function RecordsView({ object, maxRows = MAX_ROWS }: { object: string; ma
             {
               method: 'POST',
               signal,
-              json: { field: field.name, ...searchBody(def!.fields, search, 1, 1, null, others) },
+              json: {
+                field: field.name,
+                ...scopeBody(searchBody(def!.fields, search, 1, 1, null, others), scope, userId),
+              },
             },
           ),
       };
@@ -1211,7 +1241,12 @@ export function RecordsView({ object, maxRows = MAX_ROWS }: { object: string; ma
       <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-5 pb-4 sm:px-6 sm:pt-6">
         <div className="flex min-w-0 items-center gap-3">
           <div className="min-w-0">
-            <h1 className="truncate font-heading text-xl font-semibold tracking-tight sm:text-2xl">
+            <h1
+              className={cn(
+                'truncate font-heading text-xl font-semibold tracking-tight sm:text-2xl',
+                !showTitle && 'sr-only',
+              )}
+            >
               {def.plural_label}
             </h1>
             <p aria-live="polite" className="min-h-5 text-xs text-muted-foreground sm:text-sm">
