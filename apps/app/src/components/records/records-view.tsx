@@ -43,6 +43,7 @@ import { PickCell, type Option } from '@/components/records/pick-cell';
 import { UsersCell } from '@/components/records/users-cell';
 import { RecordTimeline } from '@/components/records/record-timeline';
 import { RecordLinks } from '@/components/records/record-links';
+import { AssigneesCell, RecordAssignees } from '@/components/records/record-assignees';
 import { FileCell } from '@/components/records/file-cell';
 import { RecordFiles } from '@/components/records/record-files';
 import { ENRICHABLE_OBJECTS, RecordEnrichment } from '@/components/records/record-enrichment';
@@ -99,6 +100,9 @@ import { SAMPLE_RECORDS, type Sample } from '@/lib/sample-data';
 const FETCH_SIZE = 100;
 const MAX_ROWS = 2000;
 const NO_ROWS: RecordRow[] = [];
+/** What a list asks for besides the records: who they are linked to and who is assigned. */
+const INCLUDES = ['associations', 'assignments'];
+
 const NO_PEOPLE: { members: Option[]; teams: Option[] } = { members: [], teams: [] };
 // The row being typed into when adding: it is not a record yet.
 const NEW_ROW_ID = 'new';
@@ -249,14 +253,14 @@ async function fetchAll(
             signal,
             json: {
               ...searchBody(def.fields, search, page, FETCH_SIZE, sort, filters),
-              include: ['associations'],
+              include: INCLUDES,
             },
           })
         : await api<RecordsPage>(
             `${base}?${new URLSearchParams({
               page: String(page),
               page_size: String(FETCH_SIZE),
-              include: 'associations',
+              include: INCLUDES.join(','),
               ...(sort ? { sort: `${sort.field},${sort.direction}` } : {}),
             })}`,
             { signal },
@@ -780,6 +784,25 @@ export function RecordsView({ object, maxRows = MAX_ROWS }: { object: string; ma
         }) as ColumnDef<RecordRow, unknown>,
     );
     fieldColumns.push(...linkColumns);
+    // Who is working on each record. Changed in the drawer, with each one's role.
+    if (def) {
+      fieldColumns.push(
+        col.display({
+          id: 'assignees',
+          header: 'Assigned',
+          size: 220,
+          enableSorting: false,
+          cell: ({ row }) =>
+            row.original.id === NEW_ROW_ID ? null : (
+              <AssigneesCell
+                assignments={row.original.assignments ?? []}
+                rowLabel={def ? recordLabel(def, row.original) : row.id}
+                onOpen={() => openRow(row.id)}
+              />
+            ),
+        }) as ColumnDef<RecordRow, unknown>,
+      );
+    }
     // Whose each record is, and which team's: they decide who can see and change it.
     const ownership = [
       { id: 'record_owner', header: 'Owner', key: 'owner_id' as const, options: people.members },
@@ -1393,6 +1416,17 @@ export function RecordsView({ object, maxRows = MAX_ROWS }: { object: string; ma
                 value={links}
                 loading={editing !== undefined && linksFor !== editing.id}
                 onChange={(name, linked) => setLinks((current) => ({ ...current, [name]: linked }))}
+              />
+            )}
+            {editing && (
+              <RecordAssignees
+                object={def.name}
+                recordId={editing.id}
+                members={people.members}
+                onChanged={() => {
+                  invalidateRecords();
+                  setReload((n) => n + 1);
+                }}
               />
             )}
             {editing && (
