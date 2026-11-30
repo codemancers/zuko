@@ -75,7 +75,7 @@ export async function resolveScopes(
 
 /**
  * SQL condition (on `object_record r`) for records the member may read or write:
- * the union of their scopes, plus records explicitly shared with them or their teams.
+ * the union of their scopes, plus records explicitly shared with them or their teams, and records they are assigned to.
  * Reading through a WRITE-only gap is not possible: a share must grant the mode asked for.
  */
 export function visibilitySql(ctx: RequestContext, scopes: ReadonlySet<Scope>, mode: Mode): Prisma.Sql {
@@ -100,5 +100,13 @@ export function visibilitySql(ctx: RequestContext, scopes: ReadonlySet<Scope>, m
     WHERE s."organization_id" = r."organization_id" AND s."record_id" = r."id"
       AND (s."user_id" = ${ctx.userId} OR s."team_id" = ANY(${ctx.teamIds}::bigint[]))
       ${needsWrite})`);
+  // Being assigned grants access too, so a person or agent given work can open it.
+  // Observers only read.
+  const assignedWrite = mode === 'write' ? Prisma.sql`AND a."role" <> 'OBSERVER'` : Prisma.empty;
+  parts.push(Prisma.sql`EXISTS (
+    SELECT 1 FROM record_assignment a
+    WHERE a."organization_id" = r."organization_id" AND a."record_id" = r."id"
+      AND a."user_id" = ${ctx.userId}
+      ${assignedWrite})`);
   return Prisma.sql`(${Prisma.join(parts, ' OR ')})`;
 }

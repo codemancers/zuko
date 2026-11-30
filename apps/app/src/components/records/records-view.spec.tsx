@@ -361,7 +361,7 @@ function fakeBackend(
       const result = paged(rows, Number(query.get('page')), Number(query.get('page_size')));
       return {
         ...result,
-        results: withLinks(result.results, query.get('include') === 'associations'),
+        results: withLinks(result.results, (query.get('include') ?? '').split(',').includes('associations')),
       };
     }
     if (path.endsWith('/records') && method === 'POST') {

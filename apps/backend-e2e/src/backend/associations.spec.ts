@@ -412,6 +412,7 @@ describe('showing links with the records', () => {
       contact_deal: [],
       lead_contact: [],
       contact_campaign: [],
+      task_contact: [],
     });
   });
 });
@@ -512,6 +513,12 @@ describe('link fields', () => {
       'contact_campaign',
       'company_campaign',
       'deal_campaign',
+      'task_contact',
+      'task_company',
+      'task_deal',
+      'task_prospect',
+      'task_lead',
+      'task_campaign',
     ]);
     expect(results[0]).toMatchObject({ label: 'Companies', many: true });
     expect(
@@ -695,7 +702,7 @@ describe('link fields', () => {
   it('works between custom objects, with a link field of many', async () => {
     for (const [slug, label] of [
       ['project', 'Project'],
-      ['task', 'Task'],
+      ['job', 'Job'],
     ]) {
       ok(await owner.post(`${API}/objects`, { slug, label }), 201);
       ok(
@@ -709,18 +716,18 @@ describe('link fields', () => {
         201,
       );
     }
-    await field('project', 'tasks', 'Tasks', true, 'task');
+    await field('project', 'jobs', 'Jobs', true, 'job');
     const project = await create(owner, 'project', { name: 'Launch' });
-    const tasks = [
-      await create(owner, 'task', { name: 'Write' }),
-      await create(owner, 'task', { name: 'Ship' }),
+    const jobs = [
+      await create(owner, 'job', { name: 'Write' }),
+      await create(owner, 'job', { name: 'Ship' }),
     ];
-    ok(await owner.put(links('project', project, 'project_tasks'), { record_ids: tasks }));
-    expect(ids(ok(await owner.get(links('task', tasks[0], 'project_tasks'))))).toEqual([project]);
-    expect((await described(owner, 'task')).associations).toEqual([
+    ok(await owner.put(links('project', project, 'project_jobs'), { record_ids: jobs }));
+    expect(ids(ok(await owner.get(links('job', jobs[0], 'project_jobs'))))).toEqual([project]);
+    expect((await described(owner, 'job')).associations).toEqual([
       {
-        name: 'project_tasks',
-        label: 'Projects (Tasks)',
+        name: 'project_jobs',
+        label: 'Projects (Jobs)',
         singular_label: 'Project',
         target: 'project',
         many: true,
@@ -736,6 +743,7 @@ describe('link fields', () => {
       'contact_deal',
       'deal_company',
       'deal_campaign',
+      'task_deal',
     ]);
   });
 });

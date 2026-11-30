@@ -5,14 +5,27 @@ import { STANDARD_ASSOCIATIONS, STANDARD_OBJECTS } from './standard-objects';
 const NAME = /^[a-z][a-z0-9_]{0,62}$/; // what the API accepts for object and field names
 
 describe('STANDARD_OBJECTS', () => {
-  it('are contact, company, deal, prospect, lead and campaign', () => {
-    expect(STANDARD_OBJECTS.map((o) => o.slug)).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign']);
+  it('are contact, company, deal, prospect, lead, campaign and task', () => {
+    expect(STANDARD_OBJECTS.map((o) => o.slug)).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign', 'task']);
   });
 
   it('links campaigns from the people and records they reach', () => {
     const toCampaign = STANDARD_ASSOCIATIONS.filter((a) => a.target === 'campaign');
-    expect(toCampaign.map((a) => a.source).sort()).toEqual(['company', 'contact', 'deal', 'lead', 'prospect']);
+    expect(toCampaign.map((a) => a.source).sort()).toEqual(['company', 'contact', 'deal', 'lead', 'prospect', 'task']);
     expect(toCampaign.every((a) => a.many !== false)).toBe(true);
+  });
+
+  it('links a task to the records it is about, from the task', () => {
+    const fromTask = STANDARD_ASSOCIATIONS.filter((a) => a.source === 'task');
+    expect(fromTask.map((a) => a.target).sort()).toEqual(['campaign', 'company', 'contact', 'deal', 'lead', 'prospect']);
+    expect(fromTask.every((a) => a.many !== false && a.reverseLabel === 'Tasks')).toBe(true);
+  });
+
+  it('gives a task a title, a status that includes review, and room for an outcome', () => {
+    const task = STANDARD_OBJECTS.find((o) => o.slug === 'task');
+    expect(task?.fields.find((f) => f.name === 'title')?.required).toBe(true);
+    expect(task?.fields.find((f) => f.name === 'status')?.options).toEqual(['todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled']);
+    expect(task?.fields.map((f) => f.name)).toEqual(expect.arrayContaining(['outcome', 'due_at', 'priority']));
   });
 
   it.each(STANDARD_OBJECTS.map((o) => [o.slug, o] as const))('%s only uses names and types the API accepts', (_slug, object) => {

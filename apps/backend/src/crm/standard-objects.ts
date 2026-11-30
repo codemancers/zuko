@@ -156,6 +156,36 @@ export const STANDARD_OBJECTS: readonly StandardObject[] = [
       { name: 'assets', label: 'Assets', type: 'FILE', many: true },
     ],
   },
+  {
+    slug: 'task',
+    label: 'Task',
+    pluralLabel: 'Tasks',
+    // Who works on a task is not a field: any number of members, people or agents, are assigned
+    // to it with a role (see record assignments), and the owner is whoever asked for it.
+    fields: [
+      { name: 'title', label: 'Title', type: 'TEXT', required: true, filterable: true, maxLength: 200 },
+      { name: 'description', label: 'Description', type: 'TEXT', maxLength: 5000 },
+      {
+        name: 'status',
+        label: 'Status',
+        type: 'ENUM',
+        filterable: true,
+        // No status counts as todo. in_review is where an agent hands its work to a person.
+        options: ['todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'],
+      },
+      {
+        name: 'priority',
+        label: 'Priority',
+        type: 'ENUM',
+        filterable: true,
+        options: ['low', 'medium', 'high', 'urgent'],
+      },
+      { name: 'due_at', label: 'Due', type: 'TIMESTAMP', filterable: true },
+      // What was done, written by whoever finished it (an agent's summary of its work).
+      { name: 'outcome', label: 'Outcome', type: 'TEXT', maxLength: 5000 },
+      { name: 'attachments', label: 'Attachments', type: 'FILE', many: true },
+    ],
+  },
 ];
 
 /**
@@ -190,4 +220,12 @@ export const STANDARD_ASSOCIATIONS: readonly {
   { name: 'company_campaign', label: 'Company and campaign', source: 'company', target: 'campaign', field: 'campaigns', fieldLabel: 'Campaigns', reverseLabel: 'Companies' },
   // Deals a campaign is credited with, for attribution.
   { name: 'deal_campaign', label: 'Deal and campaign', source: 'deal', target: 'campaign', field: 'campaigns', fieldLabel: 'Campaigns', reverseLabel: 'Deals' },
+  // What a task is about. The task is the source, so a deal or contact with many tasks has no
+  // column for them; it shows them under `reverseLabel`.
+  { name: 'task_contact', label: 'Task and contact', source: 'task', target: 'contact', field: 'contacts', fieldLabel: 'Contacts', reverseLabel: 'Tasks' },
+  { name: 'task_company', label: 'Task and company', source: 'task', target: 'company', field: 'companies', fieldLabel: 'Companies', reverseLabel: 'Tasks' },
+  { name: 'task_deal', label: 'Task and deal', source: 'task', target: 'deal', field: 'deals', fieldLabel: 'Deals', reverseLabel: 'Tasks' },
+  { name: 'task_prospect', label: 'Task and prospect', source: 'task', target: 'prospect', field: 'prospects', fieldLabel: 'Prospects', reverseLabel: 'Tasks' },
+  { name: 'task_lead', label: 'Task and lead', source: 'task', target: 'lead', field: 'leads', fieldLabel: 'Leads', reverseLabel: 'Tasks' },
+  { name: 'task_campaign', label: 'Task and campaign', source: 'task', target: 'campaign', field: 'campaigns', fieldLabel: 'Campaigns', reverseLabel: 'Tasks' },
 ];

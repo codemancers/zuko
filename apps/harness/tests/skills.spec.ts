@@ -18,6 +18,7 @@ describe('skills', () => {
         'enrich-record',
         'log-interaction',
         'manage-campaign',
+        'manage-task',
         'summarize-record',
       ]),
     );
@@ -37,7 +38,7 @@ describe('skills', () => {
     it('only names tools that exist', () => {
       const named = [
         ...text.matchAll(
-          /`((?:list|get|create|update|delete|add|link|unlink|filter|describe)_[a-z_]+)`/g,
+          /`((?:list|get|create|update|delete|add|link|unlink|filter|describe|assign|unassign)_[a-z_]+)`/g,
         ),
       ].map((match) => match[1]);
       expect(named.length).toBeGreaterThan(0);

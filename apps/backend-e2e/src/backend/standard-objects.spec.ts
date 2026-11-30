@@ -52,7 +52,7 @@ afterAll(async () => {
 describe('setting up', () => {
   it('provisions the standard objects before the organization is ready', async () => {
     const result = ok(await owner.get(`${API}/objects`));
-    const all = ['contact', 'company', 'deal', 'prospect', 'lead', 'campaign'];
+    const all = ['contact', 'company', 'deal', 'prospect', 'lead', 'campaign', 'task'];
     expect(names(result)).toEqual(all);
     expect(result.results.map((o: { object_kind: string }) => o.object_kind)).toEqual(
       all.map(() => 'STANDARD'),
@@ -64,6 +64,7 @@ describe('setting up', () => {
       'Prospects',
       'Leads',
       'Campaigns',
+      'Tasks',
     ]);
     expect(names(ok(await alice.get(`${API}/objects`)))).toEqual(all);
   });
@@ -82,6 +83,7 @@ describe('setting up', () => {
       ['contact_deal', 'Deals', 'forward'],
       ['lead_contact', 'Leads', 'reverse'],
       ['contact_campaign', 'Campaigns', 'forward'],
+      ['task_contact', 'Tasks', 'reverse'],
     ]);
     expect(await linkable('company')).toEqual([
       ['contact_company', 'Contacts', 'reverse'],
@@ -89,22 +91,26 @@ describe('setting up', () => {
       ['prospect_company', 'Prospects', 'reverse'],
       ['lead_company', 'Leads', 'reverse'],
       ['company_campaign', 'Campaigns', 'forward'],
+      ['task_company', 'Tasks', 'reverse'],
     ]);
     expect(await linkable('prospect')).toEqual([
       ['prospect_company', 'Companies', 'forward'],
       ['prospect_lead', 'Converted to lead', 'forward'],
       ['prospect_campaign', 'Campaigns', 'forward'],
+      ['task_prospect', 'Tasks', 'reverse'],
     ]);
     expect(await linkable('lead')).toEqual([
       ['lead_company', 'Companies', 'forward'],
       ['prospect_lead', 'Prospects', 'reverse'],
       ['lead_contact', 'Converted to contact', 'forward'],
       ['lead_campaign', 'Campaigns', 'forward'],
+      ['task_lead', 'Tasks', 'reverse'],
     ]);
     expect(await linkable('deal')).toEqual([
       ['contact_deal', 'Contacts', 'reverse'],
       ['deal_company', 'Companies', 'forward'],
       ['deal_campaign', 'Campaigns', 'forward'],
+      ['task_deal', 'Tasks', 'reverse'],
     ]);
     expect(await linkable('campaign')).toEqual([
       ['prospect_campaign', 'Prospects', 'reverse'],
@@ -112,6 +118,15 @@ describe('setting up', () => {
       ['contact_campaign', 'Contacts', 'reverse'],
       ['company_campaign', 'Companies', 'reverse'],
       ['deal_campaign', 'Deals', 'reverse'],
+      ['task_campaign', 'Tasks', 'reverse'],
+    ]);
+    expect(await linkable('task')).toEqual([
+      ['task_contact', 'Contacts', 'forward'],
+      ['task_company', 'Companies', 'forward'],
+      ['task_deal', 'Deals', 'forward'],
+      ['task_prospect', 'Prospects', 'forward'],
+      ['task_lead', 'Leads', 'forward'],
+      ['task_campaign', 'Campaigns', 'forward'],
     ]);
   });
 
@@ -315,7 +330,7 @@ describe('setting up', () => {
 
   it('provisions independent schemas for other organizations', async () => {
     for (const user of [eve, zed]) {
-      expect(names(ok(await user.get(`${API}/objects`)))).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign']);
+      expect(names(ok(await user.get(`${API}/objects`)))).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign', 'task']);
       expect(ok(await user.get(`${API}/objects/company`)).object_kind).toBe('STANDARD');
     }
   });

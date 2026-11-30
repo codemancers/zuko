@@ -66,6 +66,12 @@ describe('visibilitySql', () => {
     expect(text(new Set(['TEAM']), 'read')).toContain('"team_id" = ANY');
   });
 
+  it('lets assignees in, but not observers when writing', () => {
+    expect(text(new Set(['OWN']), 'read')).toContain('record_assignment');
+    expect(text(new Set(['OWN']), 'read')).not.toContain("'OBSERVER'");
+    expect(text(new Set(['OWN']), 'write')).toContain("'OBSERVER'");
+  });
+
   it('only counts WRITE shares when writing', () => {
     expect(text(new Set(['OWN']), 'read')).not.toContain("'WRITE'");
     expect(text(new Set(['OWN']), 'write')).toContain("'WRITE'");

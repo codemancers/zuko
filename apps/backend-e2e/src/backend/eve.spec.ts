@@ -166,7 +166,7 @@ describe('backend-issued harness delegation', () => {
       await withDb((db) =>
         db.query(
           'INSERT INTO member (id,"user_id","organization_id",role,"created_at") VALUES ($1,$2,$3,$4,$5)',
-          [member.id, user.id, organizationId, member.role, member.createdAt],
+          [member.id, user.id, organizationId, member.role, member.created_at],
         ),
       );
     }

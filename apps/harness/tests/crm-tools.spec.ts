@@ -17,6 +17,9 @@ import updateComment from '../agent/tools/update_comment';
 import deleteComment from '../agent/tools/delete_comment';
 import listComments from '../agent/tools/list_comments';
 import activity from '../agent/tools/get_record_activity';
+import assign from '../agent/tools/assign_record';
+import unassign from '../agent/tools/unassign_record';
+import assignments from '../agent/tools/list_assignments';
 
 const BASE = process.env.BACKEND_URL || 'http://localhost:3000';
 const run = `${Date.now().toString(36)}-${process.pid}`;
@@ -43,7 +46,7 @@ async function post(path: string, data?: unknown) {
   });
   if (response.headers['set-cookie'])
     cookie = response.headers['set-cookie'].map((value: string) => value.split(';')[0]).join('; ');
-  if (response.status !== 200) throw new Error(JSON.stringify(response.data));
+  if (response.status !== 200 && response.status !== 201) throw new Error(JSON.stringify(response.data));
   return response.data;
 }
 
@@ -332,5 +335,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('CRM tool integration', () => {
         ).rows[0].count,
     );
     expect(count).toBe(0);
+  });
+  it('assigns a member to a task, and finds their tasks', async () => {
+    const task = await create.execute!(
+      { object: 'task', properties: { title: 'Summarize the Acme thread', status: 'todo' } },
+      ctx,
+    );
+    const first = await assign.execute!({ object: 'task', id: task.id, user_id: userId }, ctx);
+    expect(first).toMatchObject({ user_id: userId, role: 'ASSIGNEE' });
+    expect(
+      (await assignments.execute!({ object: 'task', id: task.id }, ctx)).results.map(
+        (a: { user_id: string; role: string }) => [a.user_id, a.role],
+      ),
+    ).toEqual([[userId, 'ASSIGNEE']]);
+
+    const mine = await filter.execute!({ object: 'task', filter_groups: [], assigned_to: 'me' }, ctx);
+    expect(mine.results.map((r: { id: string }) => r.id)).toContain(task.id);
+    const byId = await filter.execute!({ object: 'task', filter_groups: [], assigned_to: userId }, ctx);
+    expect(byId.results.map((r: { id: string }) => r.id)).toContain(task.id);
+
+    // Assignment changes who can edit, not the status.
+    await assign.execute!({ object: 'task', id: task.id, user_id: userId, role: 'REVIEWER' }, ctx);
+    expect(
+      (await assignments.execute!({ object: 'task', id: task.id }, ctx)).results.map((a: { role: string }) => a.role),
+    ).toEqual(['REVIEWER']);
+
+    expect(await unassign.execute!({ object: 'task', id: task.id, user_id: userId }, ctx)).toMatchObject({ deleted: true });
+    expect((await assignments.execute!({ object: 'task', id: task.id }, ctx)).results).toHaveLength(0);
   });
 });

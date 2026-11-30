@@ -72,6 +72,25 @@ export interface RecordRow {
   updated_at: string;
   /** Who it is linked to, by kind of record. Only on lists that ask for it. */
   associations?: Links;
+  /** Who is assigned to it, with their role. Only on lists that ask for it. */
+  assignments?: AssignmentSummary[];
+}
+
+export const ASSIGNMENT_ROLES = ['ASSIGNEE', 'COLLABORATOR', 'REVIEWER', 'OBSERVER'] as const;
+export type AssignmentRole = (typeof ASSIGNMENT_ROLES)[number];
+
+export const ROLE_LABELS: Record<AssignmentRole, string> = {
+  ASSIGNEE: 'Assignee',
+  COLLABORATOR: 'Collaborator',
+  REVIEWER: 'Reviewer',
+  OBSERVER: 'Observer',
+};
+
+/** One member on a record. */
+export interface AssignmentSummary {
+  user_id: string;
+  name: string | null;
+  role: AssignmentRole;
 }
 
 export interface RecordsPage {
