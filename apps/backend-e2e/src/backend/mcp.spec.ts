@@ -239,7 +239,7 @@ describe('harness CRM tools', () => {
       );
       expect(
         (await mcp.call('list_object_types')).data.results.map((o: { name: string }) => o.name),
-      ).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign']);
+      ).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign', 'task']);
       expect(
         (await mcp.call('describe_object_type', { object: 'deal' })).data.fields.map(
           (f: { name: string }) => f.name,
@@ -325,7 +325,7 @@ describe('organization binding', () => {
     const acme = await openSession(forAcme.accessToken);
     expect(
       (await acme.call('list_object_types')).data.results.map((o: { name: string }) => o.name),
-    ).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign']);
+    ).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign', 'task']);
     expect((await acme.call('get_record', { object: 'deal', id: acmeRecord })).data.id).toBe(
       acmeRecord,
     );
@@ -339,7 +339,7 @@ describe('organization binding', () => {
     const beta = await openSession(forBeta.accessToken);
     expect(
       (await beta.call('list_object_types')).data.results.map((o: { name: string }) => o.name),
-    ).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign']);
+    ).toEqual(['contact', 'company', 'deal', 'prospect', 'lead', 'campaign', 'task']);
     expect(
       (await beta.call('list_records', { object: 'deal' })).data.results.map(
         (record: { id: string }) => record.id,
