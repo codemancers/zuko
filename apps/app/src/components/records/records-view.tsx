@@ -1,6 +1,13 @@
 'use client';
 
-import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -30,13 +37,13 @@ import {
   useSheetCellEditing,
 } from '@codemancers/sheets';
 import {
-  Sheet,
   SheetEditableTextCell,
   SheetPrimaryCell,
   SheetTextCell,
 } from '@codemancers/sheets/ui';
 import { FilterChips } from '@/components/records/filters';
 import { RecordForm } from '@/components/records/record-form';
+import { VirtualSheet } from '@/components/records/virtual-sheet';
 import { LinkCell } from '@/components/records/link-cell';
 import { PickCell, type Option } from '@/components/records/pick-cell';
 import { UsersCell } from '@/components/records/users-cell';
@@ -98,13 +105,11 @@ import {
 } from '@/lib/header-filters';
 import { SAMPLE_RECORDS, type Sample } from '@/lib/sample-data';
 
-// The API serves at most 100 rows a request, so a list is fetched in as many requests as it
-// takes. The sheet renders every row it is given (it does not virtualise), and a few thousand
-// is what it handles comfortably, so a list longer than this says so and can be searched.
+// The API serves at most 100 rows a request, so a list is fetched a page at a time, as the person
+// scrolls towards the end of the rows already held. The sheet only draws the rows on screen.
 const FETCH_SIZE = 100;
 /** Like a spreadsheet, rows stay in the order they were added (a new one lands at the bottom) until a column is sorted. */
 const ENTRY_ORDER: Sort = { field: 'created_at', direction: 'asc' };
-const MAX_ROWS = 2000;
 const NO_ROWS: RecordRow[] = [];
 /** What a list asks for besides the records: who they are linked to and who is assigned. */
 const INCLUDES = ['associations', 'assignments'];
@@ -116,6 +121,13 @@ const col = createColumnHelper<RecordRow>();
 
 type Definition = { object: string; def?: ObjectDef; problem?: string };
 type Loaded = { query: string; rows?: RecordRow[]; total?: number; problem?: string };
+/** One page of a list, as the infinite query holds it. */
+type Page = { query: string; rows: RecordRow[]; total: number; hasNext: boolean };
+type Pages = InfiniteData<Page, number>;
+
+/** Change the rows held, wherever they are in the pages (the sheet holds the pages, not a list). */
+const mapRows = (data: Pages | undefined, change: (rows: RecordRow[]) => RecordRow[]) =>
+  data ? { ...data, pages: data.pages.map((page) => ({ ...page, rows: change(page.rows) })) } : data;
 
 /** What a cell edits in place: every kind of field that is not read-only. */
 const inPlace = (field: FieldDef) =>
@@ -237,56 +249,53 @@ async function loadDefinition(
   }
 }
 
-/** Every record that matches, across as many requests as it takes (up to `maxRows`). */
-async function fetchAll(
+/** One page of the records that match. */
+async function fetchPage(
   def: ObjectDef,
+  page: number,
   search: string,
   sort: Sort | null,
   filters: ColumnFilter[],
-  maxRows: number,
   scope: RecordScope | undefined,
   userId: string | undefined,
   signal?: AbortSignal,
-): Promise<{ rows: RecordRow[]; total: number }> {
+): Promise<{ rows: RecordRow[]; total: number; hasNext: boolean }> {
   const base = `/api/v1/objects/${def.name}/records`;
   const order = sort ?? ENTRY_ORDER;
-  const rows: RecordRow[] = [];
-  let total = 0;
-  for (let page = 1; ; page += 1) {
-    const result =
-      search || filters.length > 0 || scope
-        ? await api<RecordsPage>(`${base}/filter`, {
-            method: 'POST',
-            signal,
-            json: {
-              ...scopeBody(
-                searchBody(def.fields, search, page, FETCH_SIZE, order, filters),
-                scope,
-                userId,
-              ),
-              include: INCLUDES,
-            },
-          })
-        : await api<RecordsPage>(
-            `${base}?${new URLSearchParams({
-              page: String(page),
-              page_size: String(FETCH_SIZE),
-              include: INCLUDES.join(','),
-              sort: `${order.field},${order.direction}`,
-            })}`,
-            { signal },
-          );
-    rows.push(...result.results);
-    total = result.metadata.total_elements;
-    if (!result.metadata.has_next || rows.length >= maxRows) break;
-  }
-  return { rows: rows.slice(0, maxRows), total };
+  const result =
+    search || filters.length > 0 || scope
+      ? await api<RecordsPage>(`${base}/filter`, {
+          method: 'POST',
+          signal,
+          json: {
+            ...scopeBody(
+              searchBody(def.fields, search, page, FETCH_SIZE, order, filters),
+              scope,
+              userId,
+            ),
+            include: INCLUDES,
+          },
+        })
+      : await api<RecordsPage>(
+          `${base}?${new URLSearchParams({
+            page: String(page),
+            page_size: String(FETCH_SIZE),
+            include: INCLUDES.join(','),
+            sort: `${order.field},${order.direction}`,
+          })}`,
+          { signal },
+        );
+  return {
+    rows: result.results,
+    total: result.metadata.total_elements,
+    hasNext: result.metadata.has_next,
+  };
 }
 
 /**
  * Contacts, companies, deals or any other object: one sheet holding every record, with search
- * and server-side sorting, and a side drawer to add, edit or delete one. There is no paging: like
- * a spreadsheet, you scroll.
+ * and server-side sorting, and a side drawer to add, edit or delete one. There is no paging control:
+ * like a spreadsheet, you scroll, and the next rows are fetched as you near the end.
  *
  * The URL is the source of truth for everything a person could want to share, bookmark or
  * come back to: `?q=` (search), `?sort=&order=`, `?open=<id>` (the record in the
@@ -299,12 +308,10 @@ const getHeaderFacets = (table: Table<RecordRow>, columnId: string) => () =>
 
 export function RecordsView({
   object,
-  maxRows = MAX_ROWS,
   showTitle = true,
   assignedView = false,
 }: {
   object: string;
-  maxRows?: number;
   /** False when the page already shows the title (a section's tab bar does). */
   showTitle?: boolean;
   /** Offer "Collaborating" next to All and My: the records you are assigned to, in any role. */
@@ -423,21 +430,33 @@ export function RecordsView({
     reload,
     schemaReload,
   ]);
-  const recordsKey = ['records', object, query, maxRows] as const;
-  const recordsQuery = useQuery({
+  const recordsKey = ['records', object, query] as const;
+  const recordsQuery = useInfiniteQuery({
     queryKey: recordsKey,
     enabled: !!def && (scope !== 'owned' || !!userId),
-    queryFn: async ({ signal }) => ({
+    initialPageParam: 1,
+    queryFn: async ({ signal, pageParam }): Promise<Page> => ({
       query,
-      ...(await fetchAll(def!, search, sort, filters, maxRows, scope, userId, signal)),
+      ...(await fetchPage(def!, pageParam, search, sort, filters, scope, userId, signal)),
     }),
+    getNextPageParam: (last, _all, page) => (last.hasNext ? page + 1 : undefined),
     placeholderData: keepPreviousData,
   });
+  const pages = recordsQuery.data?.pages;
+  // The same row can come on two pages when records change under a scroll; keep the first.
+  const rows = useMemo(() => {
+    if (!pages) return NO_ROWS;
+    const seen = new Set<string>();
+    return pages.flatMap((page) => page.rows).filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  }, [pages]);
   const loaded: Loaded | undefined = recordsQuery.error
-    ? { ...recordsQuery.data, query, problem: messageOf(recordsQuery.error) }
-    : recordsQuery.data;
-  const rows = loaded?.rows ?? NO_ROWS;
+    ? { query, rows: pages ? rows : undefined, total: pages?.[0]?.total, problem: messageOf(recordsQuery.error) }
+    : pages
+      ? { query: pages[0].query, rows, total: pages[0].total }
+      : undefined;
   const total = loaded?.total ?? 0;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = recordsQuery;
+  const loadMore = () => void fetchNextPage();
 
   // How many records there are with and without "Yours", under the same search and filters.
   // Two `useQuery` calls, not `useQueries`: `useQueries` matches observers by query key, so when
@@ -668,24 +687,23 @@ export function RecordsView({
       invalidateRecords();
       // Where a record holds only one, linking another takes the place of the one it had.
       const holdsOne = associations?.some((a) => a.name === kind && !a.many) === true;
-      client.setQueryData<Loaded>(['records', object, query, maxRows], (current) => {
-        if (!current?.rows) return current;
-        const change = (r: RecordRow): RecordRow => {
-          const now = r.associations?.[kind] ?? [];
-          const next =
-            action === 'link'
-              ? holdsOne
-                ? [record]
-                : now.some((l) => l.id === record.id)
-                  ? now
-                  : [...now, record]
-              : now.filter((l) => l.id !== record.id);
-          return { ...r, associations: { ...r.associations, [kind]: next } };
-        };
-        return { ...current, rows: current.rows.map((r) => (r.id === recordId ? change(r) : r)) };
-      });
+      const change = (r: RecordRow): RecordRow => {
+        const now = r.associations?.[kind] ?? [];
+        const next =
+          action === 'link'
+            ? holdsOne
+              ? [record]
+              : now.some((l) => l.id === record.id)
+                ? now
+                : [...now, record]
+            : now.filter((l) => l.id !== record.id);
+        return { ...r, associations: { ...r.associations, [kind]: next } };
+      };
+      client.setQueryData<Pages>(['records', object, query], (current) =>
+        mapRows(current, (held) => held.map((r) => (r.id === recordId ? change(r) : r))),
+      );
     },
-    [objectName, associations, client, object, query, maxRows, invalidateRecords],
+    [objectName, associations, client, object, query, invalidateRecords],
   );
   const columns = useMemo(() => {
     const fieldColumns = (fields ? columnsFor(fields) : []).map((field, index) =>
@@ -901,15 +919,10 @@ export function RecordsView({
           json: bodyFromChanges(def.fields, changes),
         });
         invalidateRecords();
-        client.setQueryData<Loaded>(['records', object, query, maxRows], (current) =>
-          current?.rows
-            ? {
-                ...current,
-                rows: current.rows.map((r) =>
-                  r.id === recordId ? { ...saved, associations: r.associations } : r,
-                ),
-              }
-            : current,
+        client.setQueryData<Pages>(['records', object, query], (current) =>
+          mapRows(current, (held) =>
+            held.map((r) => (r.id === recordId ? { ...saved, associations: r.associations } : r)),
+          ),
         );
         return undefined;
       } catch (error) {
@@ -1347,8 +1360,11 @@ export function RecordsView({
             target.click();
         }}
       >
-        <Sheet
+        <VirtualSheet
           instance={sheet}
+          hasMore={hasNextPage}
+          loadingMore={isFetchingNextPage}
+          onLoadMore={loadMore}
           isLoading={!loaded?.rows && !loaded?.problem}
           emptyState={emptyState}
           onAddRow={openCreate}
@@ -1369,13 +1385,6 @@ export function RecordsView({
           }
         />
       </div>
-
-      {total > rows.length && (
-        <p className="border-t px-4 py-2 text-xs text-muted-foreground sm:px-6">
-          Showing the first {rows.length} of {total} {def.plural_label.toLowerCase()}. Use Cmd+K to
-          narrow them down.
-        </p>
-      )}
 
       <FieldSettingsDrawer
         object={def.name}

@@ -1936,43 +1936,38 @@ describe('RecordsView', () => {
       expect(navigation.search).toBe(''); // and the URL is clean again
     });
 
-    it('shows every record in one scrolling sheet, however many requests that takes', async () => {
+    it('fetches the next rows as the end of the sheet is scrolled to, and draws only the rows on screen', async () => {
       const backend = fakeBackend(
         Array.from({ length: 230 }, (_, i) =>
           row({ first_name: `Person ${String(i + 1).padStart(3, '0')}` }),
         ),
       );
       render(<RecordsView object="contact" />);
+      const pagesAsked = () =>
+        backend.calls
+          .filter((c) => c.path.includes('/records?'))
+          .map((c) => new URLSearchParams(c.path.split('?')[1]).get('page'));
+      const scrollTo = (top: number) => {
+        const sheet = screen.getByRole('table');
+        sheet.scrollTop = top;
+        fireEvent.scroll(sheet);
+      };
 
       expect(await screen.findByRole('button', { name: 'All (230)' })).toBeTruthy();
-      expect(await screen.findByRole('button', { name: 'Person 230' })).toBeTruthy(); // the last one, no paging needed
-      expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+      expect(await screen.findByRole('button', { name: 'Person 001' })).toBeTruthy();
+      expect(pagesAsked()).toEqual(['1']); // only what is needed so far
+      expect(screen.queryByRole('button', { name: 'Person 100' })).toBeNull(); // and not all of it is drawn
+
+      scrollTo(95 * 32); // near the end of the 100 held
+      await waitFor(() => expect(pagesAsked()).toEqual(['1', '2']));
+      scrollTo(195 * 32);
+      await waitFor(() => expect(pagesAsked()).toEqual(['1', '2', '3']));
+      scrollTo(229 * 32);
+      expect(await screen.findByRole('button', { name: 'Person 230' })).toBeTruthy(); // the last one
+      expect(screen.queryByRole('button', { name: 'Person 001' })).toBeNull(); // the first is far above
       expect(screen.queryByText(/Showing/)).toBeNull();
-      const listing = backend.calls.filter((c) => c.path.includes('/records?'));
-      expect(listing.map((c) => new URLSearchParams(c.path.split('?')[1]).get('page'))).toEqual([
-        '1',
-        '2',
-        '3',
-      ]); // 100 a request
-    }, 30_000); // 230 rows of a wide sheet is a lot for jsdom
-
-    it('says so, and points to search, when a list is longer than the sheet takes', async () => {
-      fakeBackend(
-        Array.from({ length: 60 }, (_, i) =>
-          row({ first_name: `Person ${String(i + 1).padStart(2, '0')}` }),
-        ),
-      );
-      render(<RecordsView object="contact" maxRows={25} />);
-
-      expect(await screen.findByRole('button', { name: 'All (60)' })).toBeTruthy();
-      expect(
-        await screen.findByText(
-          /Showing the first 25 of 60 contacts. Use Cmd\+K to narrow them down./,
-        ),
-      ).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Person 25' })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Person 26' })).toBeNull();
-    });
+      expect(pagesAsked()).toEqual(['1', '2', '3']); // nothing is fetched twice
+    }, 30_000);
   });
 
   describe('the URL', () => {
