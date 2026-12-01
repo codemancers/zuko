@@ -72,7 +72,9 @@ export const filterGroups = z
         z.object({
           field_path: z
             .string()
-            .describe('A filterable field, or id, owner_id, team_id, created_at, updated_at.'),
+            .describe(
+              'A filterable field, a link field (filter by the linked records\' ids with IN, EQUALS, IS_NULL or IS_NOT_NULL, e.g. prospects by campaign), or id, owner_id, team_id, created_at, updated_at.',
+            ),
           operator: z.enum(OPERATORS),
           value: z.unknown().optional().describe('For single-value operators.'),
           values: z
