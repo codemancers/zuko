@@ -4,15 +4,18 @@ import { Prisma } from '../generated/prisma/client';
 import type { RequestContext } from './context';
 import { AssociationsService, recordLabel } from './associations.service';
 import { parse, validationFailed } from './errors';
+import type { FieldDef } from './field-types';
 import { idField } from './ids';
 import { assertCan, resolveScopes, visibilitySql } from './permissions';
 import {
   OPERATORS,
   filterSql,
   linkFieldsIn,
+  linksFrom,
   orderSql,
   resolveColumn,
   type FilterGroup,
+  type LinkTarget,
   type LinkTargets,
 } from './query';
 import { RecordsService } from './records.service';
@@ -112,23 +115,42 @@ export class RecordsQueryService {
     );
   }
 
-  /** The target records of each link filtered on that the caller may see, for `filterSql`. */
+  /** What a link field's filter needs: its association definition, and the records it may reach. */
+  private async linkTarget(
+    tx: TenantTransaction,
+    ctx: RequestContext,
+    object: ObjectWithFields,
+    field: Pick<FieldDef, 'config'>,
+  ) {
+    const { link, target } = (field.config ?? {}) as { link?: unknown; target?: unknown };
+    if (typeof link !== 'string' || typeof target !== 'string') return undefined;
+    const definition = await tx.associationDefinition.findFirst({
+      where: {
+        organizationId: ctx.organizationId,
+        name: link,
+        isActive: true,
+        sourceObjectTypeId: object.id,
+      },
+      select: { id: true },
+    });
+    if (!definition) return undefined;
+    const other = await this.schema.loadObject(tx, ctx, target);
+    const scopes = await resolveScopes(tx, ctx, other.id, 'read');
+    const visible = Prisma.sql`r."object_type_id" = ${other.id} AND ${visibilitySql(ctx, scopes, 'read')}`;
+    return { other, target: { definitionId: definition.id, visible } satisfies LinkTarget };
+  }
+
+  /** The link targets of every link field the filters ask about, for `filterSql`. */
   private async linkTargets(
     tx: TenantTransaction,
     ctx: RequestContext,
     object: ObjectWithFields,
     groups: FilterGroup[],
   ): Promise<LinkTargets> {
-    const targets = new Map<string, Prisma.Sql>();
+    const targets = new Map<string, LinkTarget>();
     for (const field of linkFieldsIn(groups, object.fields)) {
-      const slug = (field.config as { target?: unknown } | null)?.target;
-      if (typeof slug !== 'string') continue;
-      const other = await this.schema.loadObject(tx, ctx, slug);
-      const scopes = await resolveScopes(tx, ctx, other.id, 'read');
-      targets.set(
-        field.name,
-        Prisma.sql`r."object_type_id" = ${other.id} AND ${visibilitySql(ctx, scopes, 'read')}`,
-      );
+      const found = await this.linkTarget(tx, ctx, object, field);
+      if (found) targets.set(field.name, found.target);
     }
     return targets;
   }
@@ -138,30 +160,18 @@ export class RecordsQueryService {
     tx: TenantTransaction,
     ctx: RequestContext,
     object: ObjectWithFields,
-    field: ObjectWithFields['fields'][number],
+    field: Pick<FieldDef, 'name' | 'config'>,
     where: Prisma.Sql,
   ) {
-    const { link, target } = field.config as { link?: string; target?: string };
-    if (!link || !target) {
+    const found = await this.linkTarget(tx, ctx, object, field);
+    if (!found) {
       throw validationFailed([
         { field: field.name, code: 'INVALID_FIELD', message: 'This field cannot be used for a column filter' },
       ]);
     }
-    const other = await this.schema.loadObject(tx, ctx, target);
-    const scopes = await resolveScopes(tx, ctx, other.id, 'read');
     const counts = await tx.$queryRaw<{ id: bigint | null; count: bigint }[]>(Prisma.sql`
       SELECT l."target_id" AS id, count(*) AS count FROM object_record r
-      LEFT JOIN LATERAL (
-        SELECT a."target_id" FROM association a
-        WHERE a."organization_id" = r."organization_id" AND a."source_id" = r."id"
-          AND a."definition_id" = (
-            SELECT d."id" FROM association_definition d
-            WHERE d."organization_id" = r."organization_id" AND d."name" = ${link})
-          AND a."target_id" IN (
-            SELECT r."id" FROM object_record r
-            WHERE r."object_type_id" = ${other.id} AND r."deleted_at" IS NULL
-              AND ${visibilitySql(ctx, scopes, 'read')})
-      ) l ON TRUE
+      LEFT JOIN LATERAL (SELECT a."target_id" FROM association a WHERE ${linksFrom(found.target)}) l ON TRUE
       WHERE ${where}
       GROUP BY 1 ORDER BY count DESC, id ASC NULLS FIRST LIMIT 1001`);
     const rows = await tx.objectRecord.findMany({
@@ -175,7 +185,9 @@ export class RecordsQueryService {
       results: counts.slice(0, 1000).map((entry) => ({
         value: entry.id === null ? null : String(entry.id),
         label:
-          entry.id === null ? null : recordLabel(other, entry.id, byId.get(entry.id)?.properties),
+          entry.id === null
+            ? null
+            : recordLabel(found.other, entry.id, byId.get(entry.id)?.properties),
         count: Number(entry.count),
       })),
       truncated: counts.length > 1000,

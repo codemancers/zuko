@@ -113,13 +113,14 @@ describe('orderSql', () => {
 
 describe('filterSql on a link', () => {
   const link = field({ name: 'campaigns', type: 'LINK', filterable: false, config: { link: 'prospect_campaign', target: 'campaign' } });
-  const targets = new Map([['campaigns', Prisma.sql`TRUE`]]);
+  const target = { definitionId: 12n, visible: Prisma.sql`TRUE` };
+  const targets = new Map([['campaigns', target]]);
 
   it('asks whether any of the chosen records is linked, binding the ids', () => {
     const sql = filterSql(group({ field_path: 'campaigns', operator: 'IN', values: ['4', 5] }), [link], targets);
     expect(sql.sql).toContain('EXISTS');
     expect(sql.sql).not.toContain('4');
-    expect(sql.values).toContain('prospect_campaign');
+    expect(sql.values).toContain(12n);
   });
 
   it('refuses a link with no visible targets, bad ids or an operator that does not fit', () => {
@@ -130,7 +131,7 @@ describe('filterSql on a link', () => {
     expect(asked({ field_path: 'campaigns', operator: 'IS_NULL' })).toEqual([]);
     const hidden = field({ name: 'secret', type: 'LINK', sensitive: true, config: { link: 'x', target: 'campaign' } });
     expect(
-      errorsOf(() => filterSql(group({ field_path: 'secret', operator: 'IS_NULL' }), [hidden], new Map([['secret', Prisma.sql`TRUE`]]))),
+      errorsOf(() => filterSql(group({ field_path: 'secret', operator: 'IS_NULL' }), [hidden], new Map([['secret', target]]))),
     ).toEqual(['secret:INVALID_FIELD']);
   });
 });

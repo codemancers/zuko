@@ -104,12 +104,23 @@ export function resolveColumn(
 
 const isError = (c: Column | FieldError): c is FieldError => 'code' in c;
 
+/** What a filter on a link field needs to know, worked out by the caller. */
+export interface LinkTarget {
+  /** The association definition the link is stored under. */
+  definitionId: bigint;
+  /** Which `object_record r` rows the caller may see; a link counts only if it reaches one. */
+  visible: Prisma.Sql;
+}
+export type LinkTargets = ReadonlyMap<string, LinkTarget>;
+
 /**
- * For each link field filtered on, which target records the caller may see (a predicate over
- * `object_record r`). A link counts only if it reaches one of those, so a filter never reveals
- * who is linked to a record the caller cannot read.
+ * The condition on an `association a` row for it to be a link of this kind from the record `r` to
+ * a record the caller may see. A filter never reveals who is linked to a record outside their scope.
  */
-export type LinkTargets = ReadonlyMap<string, Prisma.Sql>;
+export const linksFrom = ({ definitionId, visible }: LinkTarget) => Prisma.sql`
+  a."organization_id" = r."organization_id" AND a."definition_id" = ${definitionId}
+  AND a."source_id" = r."id"
+  AND a."target_id" IN (SELECT r."id" FROM object_record r WHERE r."deleted_at" IS NULL AND ${visible})`;
 
 /** The link fields a set of filter groups asks about. */
 export const linkFieldsIn = (groups: readonly FilterGroup[], fields: readonly FieldDef[]) =>
@@ -133,19 +144,13 @@ function compileLink(
     errors.push({ field: filter.field_path, code: 'INVALID_FIELD', message });
     return Prisma.sql`FALSE`;
   };
-  const link = (field.config as { link?: unknown } | null)?.link;
-  const visible = targets.get(field.name);
-  if (typeof link !== 'string' || !visible || field.sensitive) {
+  const target = targets.get(field.name);
+  if (!target || field.sensitive) {
     return bad(`Field '${field.name}' cannot be filtered`);
   }
   const linked = (ids?: bigint[]) => Prisma.sql`EXISTS (
-    SELECT 1 FROM association a
-    WHERE a."organization_id" = r."organization_id" AND a."source_id" = r."id"
-      AND a."definition_id" = (
-        SELECT d."id" FROM association_definition d
-        WHERE d."organization_id" = r."organization_id" AND d."name" = ${link})
-      ${ids ? Prisma.sql`AND a."target_id" = ANY(${ids}::bigint[])` : Prisma.empty}
-      AND a."target_id" IN (SELECT r."id" FROM object_record r WHERE r."deleted_at" IS NULL AND ${visible}))`;
+    SELECT 1 FROM association a WHERE ${linksFrom(target)}
+      ${ids ? Prisma.sql`AND a."target_id" = ANY(${ids}::bigint[])` : Prisma.empty})`;
   const ids = (values: unknown[]) => values.map((value) => parseId(value));
   switch (filter.operator) {
     case 'IS_NULL':
