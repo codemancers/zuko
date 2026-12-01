@@ -542,6 +542,47 @@ describe('RecordsView', () => {
     });
   });
 
+  describe('the Collaborating switch', () => {
+    it('is offered only where asked for', async () => {
+      fakeBackend([ada()]);
+      render(<RecordsView object="contact" />);
+      await screen.findByRole('button', { name: 'All (1)' });
+      expect(screen.queryByRole('button', { name: /Collaborating/ })).toBeNull();
+    });
+
+    it('counts the records assigned to you, and narrows the list to them', async () => {
+      auth.session = { data: { user: { id: '7' } } };
+      const backend = fakeBackend([ada(), grace()]);
+      render(<RecordsView object="contact" assignedView />);
+
+      expect(await screen.findByRole('button', { name: 'All (2)' })).toBeTruthy();
+      expect(await screen.findByRole('button', { name: /Collaborating \(\d+\)/ })).toBeTruthy();
+
+      act(() => navigation.go('assigned=me'));
+      await waitFor(() =>
+        expect(listCalls(backend).at(-1)?.init?.json).toMatchObject({ assigned_to: 'me' }),
+      );
+      expect(
+        screen.getByRole('button', { name: /Collaborating/ }).getAttribute('aria-pressed'),
+      ).toBe('true');
+      expect(
+        screen.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed'),
+      ).toBe('false');
+    });
+
+    it('picking a switch replaces the other one in the URL', async () => {
+      auth.session = { data: { user: { id: '7' } } };
+      fakeBackend([ada()]);
+      navigation.reset('owner=me');
+      render(<RecordsView object="contact" assignedView />);
+      fireEvent.click(await screen.findByRole('button', { name: /Collaborating/ }));
+      await waitFor(() => expect(navigation.params.get('assigned')).toBe('me'));
+      expect(navigation.params.get('owner')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+      await waitFor(() => expect(navigation.params.get('assigned')).toBeNull());
+    });
+  });
+
   it('lists the records with formatted values and a count', async () => {
     fakeBackend([ada(), grace()]);
     render(<RecordsView object="contact" />);

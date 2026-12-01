@@ -75,13 +75,9 @@ export const sections: Section[] = [
     key: 'tasks',
     label: 'Tasks',
     icon: getObjectIcon('task'),
-    href: '/tasks/yours',
+    href: '/tasks',
     prefix: '/tasks',
-    tabs: [
-      { label: 'Mine', href: '/tasks/yours', title: 'My tasks' },
-      { label: 'Collaborating', href: '/tasks/collaborating', title: 'Tasks I collaborate on' },
-      { label: 'All', href: '/tasks/all', title: 'All tasks' },
-    ],
+    tabs: [],
   },
   {
     key: 'profile',
