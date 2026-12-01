@@ -2004,6 +2004,21 @@ describe('RecordsView', () => {
       expect(pageAsks(backend, '2')).toBe(1);
     }, 30_000);
 
+    it('keeps the row with the focus drawn when it is scrolled far out of view, so an edit is not lost', async () => {
+      fakeBackend(many(230));
+      render(<RecordsView object="contact" />);
+      const first = await screen.findByRole('button', { name: 'Person 001' });
+      act(() => first.focus());
+
+      scrollTo(60 * 32); // the first rows are far above the window now
+      expect(await screen.findByRole('button', { name: 'Person 060' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Person 001' })).toBe(first); // the same element: not remounted
+      expect(screen.queryByRole('button', { name: 'Person 002' })).toBeNull(); // others are not kept
+
+      act(() => first.blur()); // nothing holds it any more
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Person 001' })).toBeNull());
+    }, 30_000);
+
     it('fetches the pages it holds again after a save, instead of starting over from the first', async () => {
       const backend = fakeBackend(many(230));
       render(<RecordsView object="contact" />);

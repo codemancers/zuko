@@ -1,7 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+  type ReactNode,
+} from 'react';
+import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import type { RowData } from '@tanstack/react-table';
 import {
   defaultSheetLabels,
@@ -104,9 +112,27 @@ export function VirtualSheet<TData extends RowData>({
     [top, center, bottom],
   );
 
+  // The row with the focus stays drawn wherever the scroll goes: a cell being edited is in it, and
+  // drawing only what is on screen would unmount the editor, and the draft with it.
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const focusedIndex = focusedId === null ? -1 : rows.findIndex((row) => row.id === focusedId);
+  const keepFocusedRow = (range: Range) => {
+    const drawn = defaultRangeExtractor(range);
+    if (focusedIndex < 0 || drawn.includes(focusedIndex)) return drawn;
+    return [...drawn, focusedIndex].sort((a, b) => a - b);
+  };
+  const followFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const index = (event.target as HTMLElement).closest('[data-index]')?.getAttribute('data-index');
+    setFocusedId(index === null || index === undefined ? null : (rows[Number(index)]?.id ?? null));
+  };
+  const dropFocus = (event: FocusEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedId(null);
+  };
+
   const scroller = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line react/incompatible-library -- The virtualizer's functions are read in this component only.
   const virtualizer = useVirtualizer({
+    rangeExtractor: keepFocusedRow,
     count: rows.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
@@ -115,10 +141,7 @@ export function VirtualSheet<TData extends RowData>({
     getItemKey: (index) => rows[index]?.id ?? index,
   });
   const items = virtualizer.getVirtualItems();
-  const first = items[0];
   const last = items[items.length - 1];
-  const before = first?.start ?? 0;
-  const after = last ? virtualizer.getTotalSize() - last.end : 0;
 
   // Near the end of what is held: ask for more.
   const lastIndex = last?.index ?? -1;
@@ -145,8 +168,11 @@ export function VirtualSheet<TData extends RowData>({
 
   return (
     <SheetLabelsProvider value={text}>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Focus is only followed, to keep the focused row drawn; nothing is made interactive. */}
       <div
         ref={scroller}
+        onFocus={followFocus}
+        onBlur={dropFocus}
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The sheet is a CSS grid of divs, like the library's own, so it carries the table roles.
         role="table"
         style={columns}
@@ -181,25 +207,37 @@ export function VirtualSheet<TData extends RowData>({
             </SheetEmpty>
           ) : (
             <>
-              <div aria-hidden style={{ height: before }} />
-              {items.map((item) => {
-                const row = rows[item.index];
-                if (!row) return null;
-                return (
-                  <div key={item.key} data-index={item.index} ref={virtualizer.measureElement}>
-                    <SheetRow
-                      row={row}
-                      rowIndex={item.index}
-                      rowHeight={rowHeight}
-                      highlight={highlightedRowId === row.id}
-                      open={openRowId === row.id}
-                      cellStatus={cellStatus}
-                      rowChanges={rowChanges}
-                    />
-                  </div>
-                );
-              })}
-              <div aria-hidden style={{ height: after }} />
+              {/* Rows sit at their place in the whole list, so the ones drawn need not be next to each other. */}
+              <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+                {items.map((item) => {
+                  const row = rows[item.index];
+                  if (!row) return null;
+                  return (
+                    <div
+                      key={item.key}
+                      data-index={item.index}
+                      ref={virtualizer.measureElement}
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        transform: `translateY(${item.start}px)`,
+                      }}
+                    >
+                      <SheetRow
+                        row={row}
+                        rowIndex={item.index}
+                        rowHeight={rowHeight}
+                        highlight={highlightedRowId === row.id}
+                        open={openRowId === row.id}
+                        cellStatus={cellStatus}
+                        rowChanges={rowChanges}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
               {loadingMore && (
                 <SheetLoading columnCount={leafColumns.length} rowCount={2} rowHeight={rowHeight} />
               )}
