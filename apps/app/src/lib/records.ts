@@ -531,7 +531,8 @@ export const FILTER_OPS: Record<FieldType, { op: FilterOp; label: string }[]> = 
     ...empties,
   ],
   USER: [multi, { op: 'EQUALS', label: 'is' }, { op: 'NOT_EQUALS', label: 'is not' }, ...empties],
-  LINK: [],
+  // A link is asked which records it reaches, never about text or numbers.
+  LINK: [multi, ...empties],
   FILE: [],
 };
 
@@ -547,7 +548,7 @@ export function parseFilters(raw: string[], fields: FieldDef[]): ColumnFilter[] 
     const [field, op, ...rest] = item.split('~');
     const value = rest.join('~');
     const def = fields.find((f) => f.name === field);
-    const allowed = def?.filterable ? FILTER_OPS[def.type]?.find((o) => o.op === op) : undefined;
+    const allowed = def?.filterable || def?.type === 'LINK' ? FILTER_OPS[def.type]?.find((o) => o.op === op) : undefined;
     if (!def || !allowed) continue;
     if (allowed.op === 'IN') {
       try {
@@ -577,7 +578,7 @@ export function parseFilters(raw: string[], fields: FieldDef[]): ColumnFilter[] 
         )
           continue;
         if (
-          def.type === 'USER' &&
+          (def.type === 'USER' || def.type === 'LINK') &&
           values.some((entry) => entry !== null && !/^[1-9]\d*$/.test(entry))
         )
           continue;
@@ -623,6 +624,7 @@ export function describeFilter(
   fields: FieldDef[],
   f: ColumnFilter,
   people: Record<string, string> = {},
+  links: Record<string, Record<string, string>> = {},
 ): string {
   const def = fields.find((x) => x.name === f.field);
   const op = def ? FILTER_OPS[def.type].find((o) => o.op === f.op)?.label : f.op;
@@ -636,7 +638,9 @@ export function describeFilter(
             : 'no'
           : def?.type === 'USER'
             ? (people[value] ?? value)
-            : value,
+            : def?.type === 'LINK'
+              ? (links[def.name]?.[value] ?? `#${value}`)
+              : value,
     );
     return `${def?.label ?? f.field} is any of ${values.join(', ')}`;
   }
