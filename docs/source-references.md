@@ -45,14 +45,14 @@ Contact lists, account lists and sequences are different subjects and are never 
 
 ## Writing
 
-Send `source` with a record write; it is the existing create/update, so permissions, validation,
-uniqueness, history and owner rules are the same ones.
+Send `source` with a record; it runs through the existing create/update code, so permissions,
+validation, uniqueness, history and owner rules are the same ones.
 
-- **Batch (REST):** `POST /api/v1/objects/:object/records/batch` with `{ "items": [...] }`, up to 200
-  items. Each item runs in its own transaction, one after another; one bad item never fails the batch.
-- **One record:** `source` on `POST /api/v1/objects/:object/records` (found or created) or on
-  `PATCH .../records/:id` (attach to that record). MCP: the `source` argument of `create_record` and
-  `update_record`.
+- **MCP:** the `import_records` tool, `{ object, items: [...] }`, up to 200 items.
+- **REST:** `POST /api/v1/objects/:object/records/batch` with `{ "items": [...] }`, the same thing.
+  (`source` also works on a single `POST .../records` and `PATCH .../records/:id`.)
+
+Each item runs in its own transaction, one after another; one bad item never fails the batch.
 
 Item:
 
@@ -148,7 +148,6 @@ Only records the caller may read appear.
 - **No unique index on a provider id.** Duplicates are prevented by checking before writing, which is
   safe for batches sent one after another. Two writers importing the same ids at the same moment can
   both create a record. Run one importer at a time; add a unique index if that ever changes.
-- Batches are REST only; MCP has single-record `source` on `create_record` / `update_record`.
 - A restriction needs a boolean field on the object; the standard objects have none, so create them
   (for example `do_not_email`, `do_not_call`) before importing.
 - Link `meta` is replaced by the latest sent, not merged.

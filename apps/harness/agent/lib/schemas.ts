@@ -121,10 +121,12 @@ export const sourceInput = z
       .optional()
       .describe('An email the provider has verified, used to reuse an existing record that has none of the ids. A name never matches.'),
   })
-  .optional()
-  .describe(
-    'Where this record came from. With it, the record is found by its ids and reused if it exists (nothing is duplicated), otherwise created; its properties only fill empty fields, and the payload is kept beside earlier ones. A conflicting identity is refused, not merged. Needs no provider lookup, so it costs nothing.',
-  );
+  .describe("Where the record came from: the provider's ids and its response.");
+export const sourceRef = z.object({
+  provider: z.string(),
+  subject: z.enum(['PERSON', 'ORGANIZATION', 'CAMPAIGN']),
+  id: z.string().describe("The provider's id, primary or secondary."),
+});
 export const restrictionsInput = z
   .record(z.string(), z.literal(true))
   .optional()

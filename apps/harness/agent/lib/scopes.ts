@@ -20,6 +20,7 @@ export const toolScopes: Readonly<Record<string, string>> = {
   delete_comment: 'comments:write',
   create_record: 'records:write',
   update_record: 'records:write',
+  import_records: 'records:write',
   delete_record: 'records:delete',
   link_record: 'records:write',
   unlink_record: 'records:write',
