@@ -48,6 +48,8 @@ export type VirtualSheetProps<TData extends RowData> = {
   loadingMore?: boolean;
   /** Asked for when the person scrolls near the last row held. */
   onLoadMore?: () => void;
+  /** The sheet goes back to the top when this changes (a different search, sort or filter). */
+  resetKey?: string;
 };
 
 /**
@@ -71,6 +73,7 @@ export function VirtualSheet<TData extends RowData>({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  resetKey,
 }: VirtualSheetProps<TData>) {
   const { table, cellStatus, rowChanges } = instance;
 
@@ -124,6 +127,12 @@ export function VirtualSheet<TData extends RowData>({
       onLoadMore?.();
     }
   }, [hasMore, loadingMore, isLoading, lastIndex, rows.length, onLoadMore]);
+
+  // A different result set starts at its top, not wherever the last one was scrolled to.
+  const { scrollToOffset } = virtualizer;
+  useEffect(() => {
+    scrollToOffset(0);
+  }, [resetKey, scrollToOffset]);
 
   // A row that is highlighted (just added) may be out of the window, so it is not mounted to
   // scroll itself into view.

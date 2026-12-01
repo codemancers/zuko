@@ -117,6 +117,8 @@ function fakeBackend(
   options: {
     missingDefinition?: boolean;
     failList?: boolean;
+    /** A page of the list (from 1) that the server refuses. */
+    failPage?: number;
     admin?: boolean;
     keepChoice?: string;
     needsForm?: boolean;
@@ -360,6 +362,8 @@ function fakeBackend(
               ) * (direction === 'desc' ? -1 : 1),
           )
         : state.records;
+      if (options.failPage && Number(query.get('page')) === options.failPage)
+        throw new ApiError('The server is unavailable', 500);
       const result = paged(rows, Number(query.get('page')), Number(query.get('page_size')));
       return {
         ...result,
@@ -1967,6 +1971,54 @@ describe('RecordsView', () => {
       expect(screen.queryByRole('button', { name: 'Person 001' })).toBeNull(); // the first is far above
       expect(screen.queryByText(/Showing/)).toBeNull();
       expect(pagesAsked()).toEqual(['1', '2', '3']); // nothing is fetched twice
+    }, 30_000);
+  });
+
+  describe('scroll loading, further', () => {
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        row({ first_name: `Person ${String(i + 1).padStart(3, '0')}` }),
+      );
+    const scrollTo = (top: number) => {
+      const sheet = screen.getByRole('table');
+      sheet.scrollTop = top;
+      fireEvent.scroll(sheet);
+    };
+    const pageAsks = (backend: ReturnType<typeof fakeBackend>, page: string) =>
+      backend.calls.filter(
+        (c) =>
+          c.path.includes('/records?') &&
+          new URLSearchParams(c.path.split('?')[1]).get('page') === page,
+      ).length;
+
+    it('asks once for a page that fails, and says so, instead of asking again and again', async () => {
+      const backend = fakeBackend(many(230), { failPage: 2 });
+      render(<RecordsView object="contact" />);
+      expect(await screen.findByRole('button', { name: 'Person 001' })).toBeTruthy();
+
+      scrollTo(95 * 32);
+      expect(await screen.findByText(/The server is unavailable/)).toBeTruthy();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      });
+      expect(pageAsks(backend, '2')).toBe(1);
+    }, 30_000);
+
+    it('fetches the pages it holds again after a save, instead of starting over from the first', async () => {
+      const backend = fakeBackend(many(230));
+      render(<RecordsView object="contact" />);
+      expect(await screen.findByRole('button', { name: 'Person 001' })).toBeTruthy();
+      scrollTo(95 * 32);
+      await waitFor(() => expect(pageAsks(backend, '2')).toBe(1));
+
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Add contact' }))[0]);
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText(/First name/), { target: { value: 'Newbie' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+      // Both pages are fetched again, in the same query: the list keeps its length.
+      await waitFor(() => expect(pageAsks(backend, '2')).toBe(2));
+      expect(pageAsks(backend, '1')).toBe(2);
     }, 30_000);
   });
 

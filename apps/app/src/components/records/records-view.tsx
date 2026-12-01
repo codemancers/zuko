@@ -427,7 +427,6 @@ export function RecordsView({
     filters,
     scope,
     userId,
-    reload,
     schemaReload,
   ]);
   const recordsKey = ['records', object, query] as const;
@@ -450,13 +449,25 @@ export function RecordsView({
     return pages.flatMap((page) => page.rows).filter((r) => !seen.has(r.id) && !!seen.add(r.id));
   }, [pages]);
   const loaded: Loaded | undefined = recordsQuery.error
-    ? { query, rows: pages ? rows : undefined, total: pages?.[0]?.total, problem: messageOf(recordsQuery.error) }
+    ? { query, rows: pages ? rows : undefined, total: pages?.[pages.length - 1]?.total, problem: messageOf(recordsQuery.error) }
     : pages
-      ? { query: pages[0].query, rows, total: pages[0].total }
+      ? { query: pages[0].query, rows, total: pages[pages.length - 1].total }
       : undefined;
   const total = loaded?.total ?? 0;
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = recordsQuery;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, refetch: refetchRecords } = recordsQuery;
   const loadMore = () => void fetchNextPage();
+  // A reload (after a save, or Try again) fetches the pages already loaded again, in place, so the
+  // list keeps its length and the person keeps their place; a different search, sort, filter or
+  // scope is a different query and starts from the first page.
+  const lastReload = useRef(reload);
+  useEffect(() => {
+    if (lastReload.current === reload) return;
+    lastReload.current = reload;
+    void refetchRecords();
+  }, [reload, refetchRecords]);
+  // No more is asked for after a page failed (the error is shown, with Try again), nor while
+  // the pages held are being fetched again: either would repeat the request on every render.
+  const canLoadMore = hasNextPage && !recordsQuery.isError && !(recordsQuery.isFetching && !isFetchingNextPage);
 
   // How many records there are with and without "Yours", under the same search and filters.
   // Two `useQuery` calls, not `useQueries`: `useQueries` matches observers by query key, so when
@@ -1362,7 +1373,8 @@ export function RecordsView({
       >
         <VirtualSheet
           instance={sheet}
-          hasMore={hasNextPage}
+          hasMore={canLoadMore}
+          resetKey={query}
           loadingMore={isFetchingNextPage}
           onLoadMore={loadMore}
           isLoading={!loaded?.rows && !loaded?.problem}
