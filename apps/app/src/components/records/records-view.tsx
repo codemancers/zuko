@@ -102,6 +102,8 @@ import { SAMPLE_RECORDS, type Sample } from '@/lib/sample-data';
 // takes. The sheet renders every row it is given (it does not virtualise), and a few thousand
 // is what it handles comfortably, so a list longer than this says so and can be searched.
 const FETCH_SIZE = 100;
+/** Like a spreadsheet, rows stay in the order they were added (a new one lands at the bottom) until a column is sorted. */
+const ENTRY_ORDER: Sort = { field: 'created_at', direction: 'asc' };
 const MAX_ROWS = 2000;
 const NO_ROWS: RecordRow[] = [];
 /** What a list asks for besides the records: who they are linked to and who is assigned. */
@@ -250,6 +252,7 @@ async function fetchAll(
   signal?: AbortSignal,
 ): Promise<{ rows: RecordRow[]; total: number }> {
   const base = `/api/v1/objects/${def.name}/records`;
+  const order = sort ?? ENTRY_ORDER;
   const rows: RecordRow[] = [];
   let total = 0;
   for (let page = 1; ; page += 1) {
@@ -260,7 +263,7 @@ async function fetchAll(
             signal,
             json: {
               ...scopeBody(
-                searchBody(def.fields, search, page, FETCH_SIZE, sort, filters),
+                searchBody(def.fields, search, page, FETCH_SIZE, order, filters),
                 scope,
                 userId,
               ),
@@ -272,7 +275,7 @@ async function fetchAll(
               page: String(page),
               page_size: String(FETCH_SIZE),
               include: INCLUDES.join(','),
-              ...(sort ? { sort: `${sort.field},${sort.direction}` } : {}),
+              sort: `${order.field},${order.direction}`,
             })}`,
             { signal },
           );
