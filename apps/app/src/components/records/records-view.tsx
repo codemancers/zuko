@@ -102,6 +102,8 @@ import { SAMPLE_RECORDS, type Sample } from '@/lib/sample-data';
 // takes. The sheet renders every row it is given (it does not virtualise), and a few thousand
 // is what it handles comfortably, so a list longer than this says so and can be searched.
 const FETCH_SIZE = 100;
+/** Like a spreadsheet, rows stay in the order they were added (a new one lands at the bottom) until a column is sorted. */
+const ENTRY_ORDER: Sort = { field: 'created_at', direction: 'asc' };
 const MAX_ROWS = 2000;
 const NO_ROWS: RecordRow[] = [];
 /** What a list asks for besides the records: who they are linked to and who is assigned. */
@@ -250,6 +252,7 @@ async function fetchAll(
   signal?: AbortSignal,
 ): Promise<{ rows: RecordRow[]; total: number }> {
   const base = `/api/v1/objects/${def.name}/records`;
+  const order = sort ?? ENTRY_ORDER;
   const rows: RecordRow[] = [];
   let total = 0;
   for (let page = 1; ; page += 1) {
@@ -260,7 +263,7 @@ async function fetchAll(
             signal,
             json: {
               ...scopeBody(
-                searchBody(def.fields, search, page, FETCH_SIZE, sort, filters),
+                searchBody(def.fields, search, page, FETCH_SIZE, order, filters),
                 scope,
                 userId,
               ),
@@ -272,7 +275,7 @@ async function fetchAll(
               page: String(page),
               page_size: String(FETCH_SIZE),
               include: INCLUDES.join(','),
-              ...(sort ? { sort: `${sort.field},${sort.direction}` } : {}),
+              sort: `${order.field},${order.direction}`,
             })}`,
             { signal },
           );
@@ -301,14 +304,14 @@ export function RecordsView({
   object,
   maxRows = MAX_ROWS,
   showTitle = true,
-  scope: fixedScope,
+  assignedView = false,
 }: {
   object: string;
   maxRows?: number;
   /** False when the page already shows the title (a section's tab bar does). */
   showTitle?: boolean;
-  /** Only the records you own, or the ones you are assigned to. */
-  scope?: RecordScope;
+  /** Offer "Collaborating" next to All and My: the records you are assigned to, in any role. */
+  assignedView?: boolean;
 }) {
   const userId = useSession().data?.user.id;
   const client = useQueryClient();
@@ -366,10 +369,16 @@ export function RecordsView({
 
   // What the URL says. Anything invalid in it (a typo, a stale link) is ignored.
   const search = searchParams.get('q')?.trim() ?? '';
-  // "Yours" narrows the sheet to the records you own. A page with its own scope (the task tabs)
-  // has no such choice.
-  const mine = !fixedScope && searchParams.get('owner') === 'me';
-  const scope: RecordScope | undefined = fixedScope ?? (mine ? 'owned' : undefined);
+  // Which of the records to show: all of them, the ones you own (`?owner=me`) or, where offered,
+  // the ones you are assigned to (`?assigned=me`).
+  const view: 'all' | 'mine' | 'assigned' =
+    assignedView && searchParams.get('assigned') === 'me'
+      ? 'assigned'
+      : searchParams.get('owner') === 'me'
+        ? 'mine'
+        : 'all';
+  const scope: RecordScope | undefined =
+    view === 'mine' ? 'owned' : view === 'assigned' ? 'assigned' : undefined;
   const sortField = searchParams.get('sort');
   const sortOrder = searchParams.get('order') === 'desc' ? 'desc' : 'asc';
   const openParam = searchParams.get('open');
@@ -444,7 +453,7 @@ export function RecordsView({
   // Two `useQuery` calls, not `useQueries`: `useQueries` matches observers by query key, so when
   // the filters change it makes new ones that have no previous count to keep showing, and the
   // pills lose their counts (and change width) while the new ones load.
-  const countOf = (which: 'all' | 'mine') => ({
+  const countOf = (which: 'all' | 'mine' | 'assigned') => ({
     queryKey: [
       'record-count',
       object,
@@ -456,7 +465,11 @@ export function RecordsView({
       reload,
       schemaReload,
     ],
-    enabled: !!def && !fixedScope && (which === 'all' || !!userId),
+    enabled:
+      !!def &&
+      (which === 'all' ||
+        (which === 'mine' && !!userId) ||
+        (which === 'assigned' && assignedView)),
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }: { signal: AbortSignal }) =>
       (
@@ -465,13 +478,17 @@ export function RecordsView({
           signal,
           json: scopeBody(
             searchBody(def!.fields, search, 1, 1, null, filters),
-            which === 'mine' ? 'owned' : undefined,
+            which === 'mine' ? 'owned' : which === 'assigned' ? 'assigned' : undefined,
             userId,
           ),
         })
       ).metadata.total_elements,
   });
-  const counts = [useQuery(countOf('all')), useQuery(countOf('mine'))];
+  const counts = {
+    all: useQuery(countOf('all')),
+    mine: useQuery(countOf('mine')),
+    assigned: useQuery(countOf('assigned')),
+  };
 
   const facetFields = useMemo(
     () => (def?.fields ?? []).filter((field) => headerFilterKind(field) === 'values'),
@@ -1260,7 +1277,9 @@ export function RecordsView({
   }
 
   // One blank slate for every empty sheet: a line in the first row, with what you can do next.
-  const narrowed = !!search || filters.length > 0 || mine;
+  const narrowed = !!search || filters.length > 0 || view !== 'all';
+  const onlyView = view !== 'all' && !search && filters.length === 0;
+  const plural = def.plural_label.toLowerCase();
   const emptyState = (
     <p
       data-empty-records
@@ -1269,22 +1288,22 @@ export function RecordsView({
       {narrowed ? (
         <>
           <span className="text-muted-foreground">
-            {mine && !search && filters.length === 0
-              ? `You don't own any ${def.plural_label.toLowerCase()} yet.`
-              : `No ${def.plural_label.toLowerCase()} match ${search ? `“${search}”` : 'the filters'}${
-                  search && (filters.length > 0 || mine) ? ' and the filters' : ''
+            {onlyView
+              ? view === 'assigned'
+                ? `You're not collaborating on any ${plural} yet.`
+                : `You don't own any ${plural} yet.`
+              : `No ${plural} match ${search ? `“${search}”` : 'the filters'}${
+                  search && (filters.length > 0 || view !== 'all') ? ' and the filters' : ''
                 }.`}
           </span>
           <Button
             variant="link"
             className="h-auto p-0 underline underline-offset-4"
             onClick={() => {
-              update({ q: null, f: null, owner: null });
+              update({ q: null, f: null, owner: null, assigned: null });
             }}
           >
-            {mine && !search && filters.length === 0
-              ? `Show all ${def.plural_label.toLowerCase()}`
-              : 'Clear search and filters'}
+            {onlyView ? `Show all ${plural}` : 'Clear search and filters'}
           </Button>
         </>
       ) : (
@@ -1338,47 +1357,45 @@ export function RecordsView({
             >
               {def.plural_label}
             </h1>
-            {fixedScope ? (
-              <p aria-live="polite" className="min-h-5 text-xs text-muted-foreground sm:text-sm">
-                {loaded?.rows
-                  ? `${total} ${total === 1 ? label : def.plural_label.toLowerCase()}`
-                  : ' '}
-              </p>
-            ) : (
-              <div className="flex min-h-7 flex-wrap items-center gap-2">
-                <fieldset
-                  aria-label="Show"
-                  className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
-                >
-                  {(
-                    [
-                      { key: 'all', label: 'All', active: !mine },
-                      { key: 'mine', label: `My ${def.plural_label.toLowerCase()}`, active: mine },
-                    ] as const
-                  ).map((pill, index) => (
-                    <button
-                      key={pill.key}
-                      type="button"
-                      aria-pressed={pill.active}
-                      onClick={() => update({ owner: pill.key === 'mine' ? 'me' : null })}
-                      className={cn(
-                        'cursor-pointer rounded-md px-3 py-0.5 text-[13px] transition-colors',
-                        pill.active
-                          ? 'bg-background text-foreground shadow-sm ring-1 ring-border'
-                          : 'text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {pill.label}
-                      {counts[index].data !== undefined && ` (${counts[index].data})`}
-                    </button>
-                  ))}
-                </fieldset>
-                {filters.length > 0 && (
-                  <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
-                )}
-                {filterChips('')}
-              </div>
-            )}
+            <div className={cn('flex min-h-7 flex-wrap items-center gap-2', showTitle && 'mt-3')}>
+              <fieldset
+                aria-label="Show"
+                className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
+              >
+                {(
+                  [
+                    { key: 'all', label: 'All' },
+                    { key: 'mine', label: `My ${plural}` },
+                    ...(assignedView ? [{ key: 'assigned', label: 'Collaborating' }] : []),
+                  ] as { key: 'all' | 'mine' | 'assigned'; label: string }[]
+                ).map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    aria-pressed={view === pill.key}
+                    onClick={() =>
+                      update({
+                        owner: pill.key === 'mine' ? 'me' : null,
+                        assigned: pill.key === 'assigned' ? 'me' : null,
+                      })
+                    }
+                    className={cn(
+                      'cursor-pointer rounded-md px-3 py-0.5 text-[13px] transition-colors',
+                      view === pill.key
+                        ? 'bg-background text-foreground shadow-sm ring-1 ring-border'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {pill.label}
+                    {counts[pill.key].data !== undefined && ` (${counts[pill.key].data})`}
+                  </button>
+                ))}
+              </fieldset>
+              {filters.length > 0 && (
+                <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
+              )}
+              {filterChips('')}
+            </div>
           </div>
         </div>
         <Button onClick={openCreate} className="shrink-0">
@@ -1393,8 +1410,6 @@ export function RecordsView({
           </Button>
         </div>
       )}
-
-      {fixedScope && filterChips('px-4 pt-3 pb-3 sm:px-6')}
 
       {facetProblem && (
         <div className="px-4 pb-3 sm:px-6">

@@ -1,18 +1,14 @@
-'use client';
+import { notFound, redirect } from 'next/navigation';
 
-import { notFound, useParams } from 'next/navigation';
-import { RecordsPage } from '@/components/records/records-page';
-import type { RecordScope } from '@/lib/records';
-
-// Tasks you asked for, tasks you are assigned to, and every task you can see.
-const VIEWS: Record<string, RecordScope | undefined> = {
-  yours: 'owned',
-  collaborating: 'assigned',
-  all: undefined,
+// The old tabs, kept so bookmarks still land somewhere sensible.
+const VIEWS: Record<string, string> = {
+  yours: '/tasks?owner=me',
+  collaborating: '/tasks?assigned=me',
+  all: '/tasks',
 };
 
-export default function TasksPage() {
-  const { view } = useParams<{ view: string }>();
+export default async function LegacyTasksPage({ params }: { params: Promise<{ view: string }> }) {
+  const { view } = await params;
   if (!Object.hasOwn(VIEWS, view)) notFound();
-  return <RecordsPage object="task" path={`/tasks/${view}`} scope={VIEWS[view]} />;
+  redirect(VIEWS[view]);
 }

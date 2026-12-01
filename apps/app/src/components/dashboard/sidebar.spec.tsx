@@ -37,7 +37,7 @@ describe('Sidebar', () => {
       ['Prospect', '/prospect/prospect'],
       ['Reach', '/reach/campaign'],
       ['CRM', '/records/contact'],
-      ['Tasks', '/tasks/yours'],
+      ['Tasks', '/tasks'],
       ['Profile', '/account/profile'],
     ]);
     expect(main.queryByText('Soon')).toBeNull();
@@ -118,7 +118,6 @@ describe('section tabs', () => {
     const main = within(screen.getAllByRole('navigation', { name: 'Main' })[0]);
     expect(main.getByRole('link', { name: 'Tasks' }).getAttribute('aria-current')).toBe('page');
     expect(main.getByRole('link', { name: 'CRM' }).getAttribute('aria-current')).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Tasks sections' })).toBeTruthy();
   });
 
   it('shows Profile and Connections under Profile', () => {
@@ -136,18 +135,10 @@ describe('section tabs', () => {
     expect(screen.getAllByText('Connections')).toHaveLength(2);
   });
 
-  it('shows Mine, Collaborating and All under Tasks', () => {
-    nav.pathname = '/tasks/collaborating';
+  it('has no tab bar under Tasks: All, My tasks and Collaborating are a switch on the page', () => {
+    nav.pathname = '/tasks';
     render(<Shell>x</Shell>);
-    const tabs = within(screen.getByRole('navigation', { name: 'Tasks sections' }));
-    expect(tabs.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
-      ['Mine', '/tasks/yours'],
-      ['Collaborating', '/tasks/collaborating'],
-      ['All', '/tasks/all'],
-    ]);
-    expect(tabs.getByRole('link', { name: 'Collaborating' }).getAttribute('aria-current')).toBe(
-      'page',
-    );
+    expect(screen.queryByRole('navigation', { name: 'Tasks sections' })).toBeNull();
   });
 
   it('has no tabs outside a section', () => {
