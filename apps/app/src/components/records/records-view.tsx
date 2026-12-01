@@ -90,6 +90,7 @@ import {
 import {
   headerFilterKind,
   headerValue,
+  optionsOf,
   toHeaderFilters,
   mergeHeaderFilters,
   type FieldFacets,
@@ -111,6 +112,7 @@ const NO_PEOPLE: { members: Option[]; teams: Option[] } = { members: [], teams: 
 const NEW_ROW_ID = 'new';
 const PIN_NEW_ROW = { top: [], bottom: [NEW_ROW_ID] };
 const PIN_NOTHING = { top: [], bottom: [] };
+const NO_COLUMN_FILTERS: ColumnFiltersState = [];
 const col = createColumnHelper<RecordRow>();
 
 type Definition = { object: string; def?: ObjectDef; problem?: string };
@@ -439,35 +441,37 @@ export function RecordsView({
   const total = loaded?.total ?? 0;
 
   // How many records there are with and without "Yours", under the same search and filters.
-  const counts = useQueries({
-    queries: (['all', 'mine'] as const).map((which) => ({
-      queryKey: [
-        'record-count',
-        object,
-        which,
-        def?.version,
-        search,
-        JSON.stringify(filters),
-        userId,
-        reload,
-        schemaReload,
-      ],
-      enabled: !!def && !fixedScope && (which === 'all' || !!userId),
-      placeholderData: keepPreviousData,
-      queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        (
-          await api<RecordsPage>(`/api/v1/objects/${object}/records/filter`, {
-            method: 'POST',
-            signal,
-            json: scopeBody(
-              searchBody(def!.fields, search, 1, 1, null, filters),
-              which === 'mine' ? 'owned' : undefined,
-              userId,
-            ),
-          })
-        ).metadata.total_elements,
-    })),
+  // Two `useQuery` calls, not `useQueries`: `useQueries` matches observers by query key, so when
+  // the filters change it makes new ones that have no previous count to keep showing, and the
+  // pills lose their counts (and change width) while the new ones load.
+  const countOf = (which: 'all' | 'mine') => ({
+    queryKey: [
+      'record-count',
+      object,
+      which,
+      def?.version,
+      search,
+      JSON.stringify(filters),
+      userId,
+      reload,
+      schemaReload,
+    ],
+    enabled: !!def && !fixedScope && (which === 'all' || !!userId),
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }: { signal: AbortSignal }) =>
+      (
+        await api<RecordsPage>(`/api/v1/objects/${object}/records/filter`, {
+          method: 'POST',
+          signal,
+          json: scopeBody(
+            searchBody(def!.fields, search, 1, 1, null, filters),
+            which === 'mine' ? 'owned' : undefined,
+            userId,
+          ),
+        })
+      ).metadata.total_elements,
   });
+  const counts = [useQuery(countOf('all')), useQuery(countOf('mine'))];
 
   const facetFields = useMemo(
     () => (def?.fields ?? []).filter((field) => headerFilterKind(field) === 'values'),
@@ -518,17 +522,30 @@ export function RecordsView({
       field.name,
       new Map(
         (facets[field.name] ?? []).map((entry) => [
-          headerValue(field, entry.value, people.members),
+          headerValue(field, entry.value, optionsOf(field, people.members, facets)),
           entry.count,
         ]),
       ),
     ]),
   );
   const urlColumnFilters = useMemo(
-    () => toHeaderFilters(def?.fields ?? [], filters, people.members),
-    [def, filters, people.members],
+    () => toHeaderFilters(def?.fields ?? [], filters, people.members, facets),
+    [def, filters, people.members, facets],
   );
-  const headerVersion = JSON.stringify([def?.version, filterKey, people.members]);
+  // What each link filter's records are called, for the chips and the checklist labels.
+  const linkLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        (def?.fields ?? [])
+          .filter((field) => field.type === 'LINK')
+          .map((field) => [
+            field.name,
+            Object.fromEntries(optionsOf(field, [], facets).map((o) => [o.value, o.label])),
+          ]),
+      ),
+    [def, facets],
+  );
+  const headerVersion = JSON.stringify([def?.version, filterKey, people.members, linkLabels]);
   const [seenHeaderVersion, setSeenHeaderVersion] = useState(headerVersion);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(urlColumnFilters);
   if (seenHeaderVersion !== headerVersion) {
@@ -829,13 +846,23 @@ export function RecordsView({
       }),
     ) as ColumnDef<RecordRow, unknown>[];
     // One column per kind of record this one can be linked to, showing who it is linked to.
-    const linkColumns = (associations ?? []).map(
-      (kind) =>
-        col.display({
-          id: `link:${kind.name}`,
+    const linkColumns = (associations ?? []).map((kind) => {
+      // The side holding the link field can be filtered by which records it reaches; its column
+      // is named after the field so the header filter, the facets and the URL all find it.
+      const linkField =
+        kind.side === 'forward' && kind.field
+          ? def?.fields.find((f) => f.name === kind.field && headerFilterKind(f) === 'values')
+          : undefined;
+      // An accessor column, since TanStack only filters columns that read a value.
+      return (
+        col.accessor((row) => row.associations?.[kind.name], {
+          id: linkField ? linkField.name : `link:${kind.name}`,
           header: kind.label,
           size: 240,
           enableSorting: false,
+          enableColumnFilter: !!linkField,
+          filterFn:
+            linkField && readyFacets.split('\n').includes(linkField.name) ? valuesFilter : undefined,
           cell: ({ row }) =>
             row.original.id === NEW_ROW_ID ? null : (
               <LinkCell
@@ -845,8 +872,9 @@ export function RecordsView({
                 onChange={(record, action) => changeLink(row.id, kind.name, record, action)}
               />
             ),
-        }) as ColumnDef<RecordRow, unknown>,
-    );
+        }) as ColumnDef<RecordRow, unknown>
+      );
+    });
     fieldColumns.push(...linkColumns);
     // Who is working on each record. Changed in the drawer, with each one's role.
     if (def) {
@@ -1026,7 +1054,14 @@ export function RecordsView({
     meta: { headerFacets },
     getFacetedUniqueValues: getHeaderFacets,
     onColumnFiltersChange: setColumnFilters,
-    state: { sorting, columnFilters, rowPinning: addingRow ? PIN_NEW_ROW : PIN_NOTHING },
+    state: {
+      sorting,
+      // The sheet shows its own "No rows match the filters" whenever it has column filters and no
+      // rows. We show our blank slate instead, so it is told there are none then; the filters
+      // themselves live in our state and in the URL, and changes to them still reach `columnFilters`.
+      columnFilters: loaded?.rows && rows.length === 0 ? NO_COLUMN_FILTERS : columnFilters,
+      rowPinning: addingRow ? PIN_NEW_ROW : PIN_NOTHING,
+    },
     onSortingChange: (updater: Updater<SortingState>) => {
       const next = typeof updater === 'function' ? updater(sorting) : updater;
       update({
@@ -1279,6 +1314,17 @@ export function RecordsView({
     </p>
   );
 
+  const filterChips = (className: string) => (
+    <FilterChips
+      className={className}
+      fields={def.fields}
+      people={Object.fromEntries(people.members.map((m) => [m.value, m.label]))}
+      links={linkLabels}
+      filters={filters}
+      onChange={(next) => update({ f: next.length ? next.map(encodeFilter) : null })}
+    />
+  );
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-5 pb-4 sm:px-6 sm:pt-6">
@@ -1299,30 +1345,39 @@ export function RecordsView({
                   : ' '}
               </p>
             ) : (
-              <fieldset aria-label="Show" className="flex min-h-7 items-center gap-2">
-                {(
-                  [
-                    { key: 'all', label: 'All', active: !mine },
-                    { key: 'mine', label: `My ${def.plural_label.toLowerCase()}`, active: mine },
-                  ] as const
-                ).map((pill, index) => (
-                  <button
-                    key={pill.key}
-                    type="button"
-                    aria-pressed={pill.active}
-                    onClick={() => update({ owner: pill.key === 'mine' ? 'me' : null })}
-                    className={cn(
-                      'cursor-pointer rounded-full px-3 py-1 text-[13px] transition-colors',
-                      pill.active
-                        ? 'bg-primary text-primary-foreground'
-                        : 'bg-muted text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-                    )}
-                  >
-                    {pill.label}
-                    {counts[index].data !== undefined && ` (${counts[index].data})`}
-                  </button>
-                ))}
-              </fieldset>
+              <div className="flex min-h-7 flex-wrap items-center gap-2">
+                <fieldset
+                  aria-label="Show"
+                  className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5"
+                >
+                  {(
+                    [
+                      { key: 'all', label: 'All', active: !mine },
+                      { key: 'mine', label: `My ${def.plural_label.toLowerCase()}`, active: mine },
+                    ] as const
+                  ).map((pill, index) => (
+                    <button
+                      key={pill.key}
+                      type="button"
+                      aria-pressed={pill.active}
+                      onClick={() => update({ owner: pill.key === 'mine' ? 'me' : null })}
+                      className={cn(
+                        'cursor-pointer rounded-md px-3 py-0.5 text-[13px] transition-colors',
+                        pill.active
+                          ? 'bg-background text-foreground shadow-sm ring-1 ring-border'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {pill.label}
+                      {counts[index].data !== undefined && ` (${counts[index].data})`}
+                    </button>
+                  ))}
+                </fieldset>
+                {filters.length > 0 && (
+                  <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
+                )}
+                {filterChips('')}
+              </div>
             )}
           </div>
         </div>
@@ -1339,12 +1394,7 @@ export function RecordsView({
         </div>
       )}
 
-      <FilterChips
-        fields={def.fields}
-        people={Object.fromEntries(people.members.map((m) => [m.value, m.label]))}
-        filters={filters}
-        onChange={(next) => update({ f: next.length ? next.map(encodeFilter) : null })}
-      />
+      {fixedScope && filterChips('px-4 pt-3 pb-3 sm:px-6')}
 
       {facetProblem && (
         <div className="px-4 pb-3 sm:px-6">
@@ -1432,7 +1482,9 @@ export function RecordsView({
           openRowId={openRowId}
           highlightedRowId={highlightedRowId}
           className={
-            `transition-opacity [&_[role=cell]:has(>[data-empty-records])]:h-8 [&_[role=cell]:has(>[data-empty-records])]:py-0 ${loading && loaded?.rows ? 'opacity-60' : ''}`
+            // The sheet's one full-width body cell is its empty message: ours, or its own "No rows match
+            // the filters", so both sit left-aligned on one compact line instead of centred and padded.
+            `transition-opacity [&_[role=cell][style*=grid-column]]:h-8 [&_[role=cell][style*=grid-column]]:py-0 [&_[role=cell][style*=grid-column]]:text-left ${loading && loaded?.rows ? 'opacity-60' : ''}`
           }
         />
       </div>
