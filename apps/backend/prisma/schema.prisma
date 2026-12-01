@@ -275,6 +275,8 @@ model Association {
   source         ObjectRecord          @relation("AssociationSource", fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Cascade)
   targetId       BigInt                @map("target_id")
   target         ObjectRecord          @relation("AssociationTarget", fields: [organizationId, targetId], references: [organizationId, id], onDelete: Cascade)
+  // What a source system said about this link (status, dates); never read for access decisions.
+  meta           Json?
   createdAt      DateTime              @default(dbgenerated("timezone('utc'::text, now())")) @map("created_at")
 
   @@unique([organizationId, definitionId, sourceId, targetId])
@@ -796,14 +798,22 @@ model RecordEnrichment {
   recordId       BigInt       @map("record_id")
   record         ObjectRecord @relation(fields: [organizationId, recordId], references: [organizationId, id], onDelete: Cascade)
   provider       String
-  subject        String // PERSON | ORGANIZATION
-  externalId     String?      @map("external_id")
+  subject        String // PERSON | ORGANIZATION | CAMPAIGN
+  // The provider's id for the match (an Apollo Contact id, or a Sequence id), and a second id for the
+  // same thing when it has one (the Apollo person id behind a Contact).
+  externalId          String?      @map("external_id")
+  secondaryExternalId String?      @map("secondary_external_id")
   payload        Json
+  // Hash of the payload, so sending the same response again adds nothing. Null on rows from before.
+  payloadHash    String?      @map("payload_hash")
   requestedBy    BigInt?      @map("requested_by")
   requester      User?        @relation(fields: [requestedBy], references: [id], onDelete: SetNull)
   fetchedAt      DateTime     @default(dbgenerated("timezone('utc'::text, now())")) @map("fetched_at")
 
-  @@unique([recordId, provider, subject])
+  // A record is enriched again as the provider's data changes; every response is kept, newest by fetched_at is current.
+  @@index([recordId, provider, subject, fetchedAt(sort: Desc)], map: "record_enrichment_record_current_idx")
+  @@index([organizationId, provider, subject, externalId], map: "record_enrichment_external_id_idx")
+  @@index([organizationId, provider, subject, secondaryExternalId], map: "record_enrichment_secondary_id_idx")
   @@unique([organizationId, id])
   @@map("record_enrichment")
 }

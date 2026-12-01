@@ -13,6 +13,7 @@ import {
 import { HarnessAccess, Crm, CrmContextGuard, type RequestContext } from './context';
 import { RecordsQueryService } from './records-query.service';
 import { RecordsService } from './records.service';
+import { SourcesService } from './sources.service';
 
 @Controller('v1/objects/:object/records')
 @UseGuards(CrmContextGuard)
@@ -20,6 +21,7 @@ export class RecordsController {
   constructor(
     private readonly records: RecordsService,
     private readonly queries: RecordsQueryService,
+    private readonly sources: SourcesService,
   ) {}
 
   @Get()
@@ -47,10 +49,18 @@ export class RecordsController {
     return this.queries.facets(ctx, object, body);
   }
 
+  /** Up to 200 records, each with the provider source it came from; see SourcesService. One item failing does not fail the rest. */
+  @Post('batch')
+  @HttpCode(200)
+  @HarnessAccess('records:write')
+  batch(@Crm() ctx: RequestContext, @Param('object') object: string, @Body() body: unknown) {
+    return this.sources.upsertMany(ctx, object, body);
+  }
+
   @Post()
   @HarnessAccess('records:write')
   create(@Crm() ctx: RequestContext, @Param('object') object: string, @Body() body: unknown) {
-    return this.records.create(ctx, object, body);
+    return SourcesService.wantsSource(body) ? this.sources.upsertOne(ctx, object, body) : this.records.create(ctx, object, body);
   }
 
   @Get(':id')
@@ -74,7 +84,7 @@ export class RecordsController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    return this.records.update(ctx, object, id, body);
+    return SourcesService.wantsSource(body) ? this.sources.upsertOne(ctx, object, body, id) : this.records.update(ctx, object, id, body);
   }
 
   @Delete(':id')

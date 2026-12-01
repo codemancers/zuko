@@ -14,13 +14,13 @@ type Props = Record<string, unknown>;
 
 const id = idField;
 
-const createBody = z.object({
+export const createBody = z.object({
   properties: z.record(z.string(), z.unknown()).default({}),
   owner_id: id.nullable().optional(),
   team_id: id.nullable().optional(),
 });
 
-const updateBody = z
+export const updateBody = z
   .object({
     properties: z.record(z.string(), z.unknown()).optional(),
     owner_id: id.nullable().optional(),
@@ -260,9 +260,12 @@ export class RecordsService {
   async create(ctx: RequestContext, objectName: string, body: unknown) {
     assertCan(ctx, { record: ['create'] }, 'create records');
     const input = parse(createBody, body);
+    return this.tenant(ctx, async (tx) => this.createIn(tx, ctx, await this.schema.loadObject(tx, ctx, objectName), input));
+  }
 
-    return this.tenant(ctx, async (tx) => {
-      const object = await this.schema.loadObject(tx, ctx, objectName);
+  /** The create itself, inside the caller's transaction, so a caller can do more in the same one. */
+  async createIn(tx: TenantTransaction, ctx: RequestContext, object: ObjectWithFields, input: z.infer<typeof createBody>) {
+    {
       const { set: allSet, errors } = validateProperties(object.fields, input.properties, 'create');
       if (errors.length > 0) {
         throw validationFailed(errors);
@@ -295,7 +298,7 @@ export class RecordsService {
         ...(teamId === null ? {} : { team_id: { old: null, new: String(teamId) } }),
       });
       return (await this.dtos(tx, ctx, object, [created]))[0];
-    });
+    }
   }
 
   async get(ctx: RequestContext, objectName: string, rawId: string) {
@@ -323,9 +326,12 @@ export class RecordsService {
     assertCan(ctx, { record: ['update'] }, 'update records');
     const recordId = toId(rawId, objectName);
     const input = parse(updateBody, body);
+    return this.tenant(ctx, async (tx) => this.updateIn(tx, ctx, await this.schema.loadObject(tx, ctx, objectName), recordId, input));
+  }
 
-    return this.tenant(ctx, async (tx) => {
-      const object = await this.schema.loadObject(tx, ctx, objectName);
+  /** The update itself, inside the caller's transaction. */
+  async updateIn(tx: TenantTransaction, ctx: RequestContext, object: ObjectWithFields, recordId: bigint, input: z.infer<typeof updateBody>) {
+    {
       await this.lockRecord(tx, ctx, recordId);
       const row = await this.loadFor(tx, ctx, object, recordId, 'write');
 
@@ -368,7 +374,7 @@ export class RecordsService {
       for (const name of Object.keys(fileDiff)) await this.files.set(tx, ctx, recordId, name, newFiles[name] ?? null);
       await this.logChange(tx, ctx, object, recordId, 'UPDATE', changes);
       return (await this.dtos(tx, ctx, object, [updated]))[0];
-    });
+    }
   }
 
   /** Soft delete: the row stays (with its history) but is no longer listed or readable. */

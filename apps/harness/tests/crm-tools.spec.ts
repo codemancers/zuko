@@ -22,6 +22,8 @@ import activity from '../agent/tools/get_record_activity';
 import assign from '../agent/tools/assign_record';
 import unassign from '../agent/tools/unassign_record';
 import assignments from '../agent/tools/list_assignments';
+import sourcesTool from '../agent/tools/get_sources';
+import importRecords from '../agent/tools/import_records';
 
 const BASE = process.env.BACKEND_URL || 'http://localhost:3000';
 const run = `${Date.now().toString(36)}-${process.pid}`;
@@ -408,5 +410,25 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('CRM tool integration', () => {
 
     expect(await unassign.execute!({ object: 'task', id: task.id, user_id: userId }, ctx)).toMatchObject({ deleted: true });
     expect((await assignments.execute!({ object: 'task', id: task.id }, ctx)).results).toHaveLength(0);
+  });
+
+  it('keeps a provider source with a record, and reads it back without duplicating', async () => {
+    const source = { provider: 'apollo', subject: 'PERSON' as const, id: `c-${run}`, secondary_id: `p-${run}`, payload: { id: `c-${run}`, title: 'CTO' } };
+    const item = (job: string) => ({ properties: { first_name: 'Sourced', job_title: job }, source });
+    const first = await importRecords.execute!({ object: 'prospect', items: [item('Typed')] }, ctx);
+    expect(first.results[0]).toMatchObject({ outcome: 'created', enrichment: 'appended' });
+    const made = { id: first.results[0].record_id as string };
+    const again = await importRecords.execute!({ object: 'prospect', items: [item('Other')] }, ctx);
+    expect(again.results[0]).toMatchObject({ outcome: 'reused', record_id: made.id, enrichment: 'unchanged' });
+    expect((await get.execute!({ object: 'prospect', id: made.id }, ctx)).properties.job_title).toBe('Typed');
+
+    const byRecord = await sourcesTool.execute!({ record_ids: [made.id], include_payload: true }, ctx);
+    expect(byRecord.results[0].sources).toEqual([
+      expect.objectContaining({ provider: 'apollo', id: `c-${run}`, secondary_id: `p-${run}`, current: true, payload: source.payload }),
+    ]);
+    const byId = await sourcesTool.execute!({ sources: [{ provider: 'apollo', subject: 'PERSON', id: `p-${run}` }] }, ctx);
+    expect(byId.results.map((r: { record_id: string }) => r.record_id)).toEqual([made.id]);
+    const wrong = await importRecords.execute!({ object: 'campaign', items: [{ properties: { name: 'X' }, source }] }, ctx);
+    expect(wrong.results[0]).toMatchObject({ outcome: 'error', error: { code: 'SOURCE_SUBJECT_MISMATCH' } });
   });
 });
