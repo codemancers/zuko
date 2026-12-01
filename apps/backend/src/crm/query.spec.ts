@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Prisma } from '../generated/prisma/client';
 import { CrmError } from './errors';
 import type { FieldDef } from './field-types';
 import { filterSql, orderSql, type FilterGroup } from './query';
@@ -107,5 +108,25 @@ describe('orderSql', () => {
   it('rejects fields that cannot be sorted', () => {
     expect(errorsOf(() => orderSql({ field: 'hidden', direction: 'ASC' }, fields))).toEqual(['hidden:INVALID_SORT_FIELD']);
     expect(errorsOf(() => orderSql({ field: 'nope', direction: 'ASC' }, fields))).toEqual(['nope:INVALID_SORT_FIELD']);
+  });
+});
+
+describe('filterSql on a link', () => {
+  const link = field({ name: 'campaigns', type: 'LINK', filterable: false, config: { link: 'prospect_campaign', target: 'campaign' } });
+  const targets = new Map([['campaigns', Prisma.sql`TRUE`]]);
+
+  it('asks whether any of the chosen records is linked, binding the ids', () => {
+    const sql = filterSql(group({ field_path: 'campaigns', operator: 'IN', values: ['4', 5] }), [link], targets);
+    expect(sql.sql).toContain('EXISTS');
+    expect(sql.sql).not.toContain('4');
+    expect(sql.values).toContain('prospect_campaign');
+  });
+
+  it('refuses a link with no visible targets, bad ids or an operator that does not fit', () => {
+    const asked = (f: FilterGroup['filters'][number], map = targets) => errorsOf(() => filterSql(group(f), [link], map));
+    expect(asked({ field_path: 'campaigns', operator: 'IS_NULL' }, new Map())).toEqual(['campaigns:INVALID_FIELD']);
+    expect(asked({ field_path: 'campaigns', operator: 'IN', values: ['x'] })).toEqual(['campaigns:INVALID_FIELD']);
+    expect(asked({ field_path: 'campaigns', operator: 'CONTAINS', value: 'x' })).toEqual(['campaigns:INVALID_FIELD']);
+    expect(asked({ field_path: 'campaigns', operator: 'IS_NULL' })).toEqual([]);
   });
 });

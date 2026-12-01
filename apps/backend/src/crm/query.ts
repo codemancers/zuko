@@ -104,6 +104,76 @@ export function resolveColumn(
 
 const isError = (c: Column | FieldError): c is FieldError => 'code' in c;
 
+/**
+ * For each link field filtered on, which target records the caller may see (a predicate over
+ * `object_record r`). A link counts only if it reaches one of those, so a filter never reveals
+ * who is linked to a record the caller cannot read.
+ */
+export type LinkTargets = ReadonlyMap<string, Prisma.Sql>;
+
+/** The link fields a set of filter groups asks about. */
+export const linkFieldsIn = (groups: readonly FilterGroup[], fields: readonly FieldDef[]) =>
+  fields.filter(
+    (field) =>
+      field.type === 'LINK' &&
+      groups.some((group) => group.filters.some((filter) => filter.field_path === field.name)),
+  );
+
+/**
+ * A filter on a link field: whether the record is linked to any of some records, or to none.
+ * Only the side holding the field can be asked (the reverse side has no field to name).
+ */
+function compileLink(
+  filter: Filter,
+  field: FieldDef,
+  targets: LinkTargets,
+  errors: FieldError[],
+): Prisma.Sql {
+  const bad = (message: string) => {
+    errors.push({ field: filter.field_path, code: 'INVALID_FIELD', message });
+    return Prisma.sql`FALSE`;
+  };
+  const link = (field.config as { link?: unknown } | null)?.link;
+  const visible = targets.get(field.name);
+  if (typeof link !== 'string' || !visible) {
+    return bad(`Field '${field.name}' cannot be filtered`);
+  }
+  const linked = (ids?: bigint[]) => Prisma.sql`EXISTS (
+    SELECT 1 FROM association a
+    WHERE a."organization_id" = r."organization_id" AND a."source_id" = r."id"
+      AND a."definition_id" = (
+        SELECT d."id" FROM association_definition d
+        WHERE d."organization_id" = r."organization_id" AND d."name" = ${link})
+      ${ids ? Prisma.sql`AND a."target_id" = ANY(${ids}::bigint[])` : Prisma.empty}
+      AND a."target_id" IN (SELECT r."id" FROM object_record r WHERE r."deleted_at" IS NULL AND ${visible}))`;
+  const ids = (values: unknown[]) => values.map((value) => parseId(value));
+  switch (filter.operator) {
+    case 'IS_NULL':
+      return Prisma.sql`NOT ${linked()}`;
+    case 'IS_NOT_NULL':
+      return linked();
+    case 'EQUALS': {
+      const [id] = ids([filter.value]);
+      return id === undefined ? bad("'EQUALS' needs a record id") : linked([id]);
+    }
+    case 'IN': {
+      const supplied = filter.values ?? [];
+      const picked = ids(supplied.filter((value) => value !== null));
+      if (
+        supplied.length === 0 ||
+        supplied.length > 1000 ||
+        picked.some((id) => id === undefined)
+      ) {
+        return bad("'IN' needs between 1 and 1000 record ids");
+      }
+      const matches = picked.length === 0 ? Prisma.sql`FALSE` : linked(picked as bigint[]);
+      return supplied.includes(null) ? Prisma.sql`(NOT ${linked()} OR ${matches})` : matches;
+    }
+    default:
+      return bad(`'${String(filter.operator)}' does not apply to a link; use IN, EQUALS, IS_NULL or IS_NOT_NULL`);
+  }
+}
+
 /** Convert a request value to what the column compares against, or undefined if it does not fit. */
 function coerce(kind: Kind, value: unknown): unknown {
   switch (kind) {
@@ -124,7 +194,16 @@ function coerce(kind: Kind, value: unknown): unknown {
 
 const likeEscape = (text: string) => text.replace(/[\\%_]/g, (char) => `\\${char}`);
 
-function compile(filter: Filter, fields: readonly FieldDef[], errors: FieldError[]): Prisma.Sql {
+function compile(
+  filter: Filter,
+  fields: readonly FieldDef[],
+  targets: LinkTargets,
+  errors: FieldError[],
+): Prisma.Sql {
+  const linkField = fields.find((f) => f.name === filter.field_path && f.type === 'LINK');
+  if (linkField) {
+    return compileLink(filter, linkField, targets, errors);
+  }
   const column = resolveColumn(filter.field_path, fields, 'filter');
   if (isError(column)) {
     errors.push(column);
@@ -227,12 +306,16 @@ function compile(filter: Filter, fields: readonly FieldDef[], errors: FieldError
 }
 
 /** Groups are ORed together; the filters inside a group use the group's operator. */
-export function filterSql(groups: readonly FilterGroup[], fields: readonly FieldDef[]): Prisma.Sql {
+export function filterSql(
+  groups: readonly FilterGroup[],
+  fields: readonly FieldDef[],
+  targets: LinkTargets = new Map(),
+): Prisma.Sql {
   const errors: FieldError[] = [];
   const compiled = groups
     .filter((group) => group.filters.length > 0)
     .map((group) => {
-      const parts = group.filters.map((filter) => compile(filter, fields, errors));
+      const parts = group.filters.map((filter) => compile(filter, fields, targets, errors));
       return Prisma.sql`(${Prisma.join(parts, group.logical_operator === 'OR' ? ' OR ' : ' AND ')})`;
     });
   if (errors.length > 0) {

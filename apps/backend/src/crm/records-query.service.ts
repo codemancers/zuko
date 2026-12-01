@@ -6,10 +6,19 @@ import { AssociationsService } from './associations.service';
 import { parse, validationFailed } from './errors';
 import { idField } from './ids';
 import { assertCan, resolveScopes, visibilitySql } from './permissions';
-import { OPERATORS, filterSql, orderSql, resolveColumn, type FilterGroup } from './query';
+import {
+  OPERATORS,
+  filterSql,
+  linkFieldsIn,
+  orderSql,
+  resolveColumn,
+  type FilterGroup,
+  type LinkTargets,
+} from './query';
+import { recordLabel } from './associations.service';
 import { RecordsService } from './records.service';
 import type { TenantTransaction } from '../prisma/prisma.service';
-import { SchemaService } from './schema.service';
+import { SchemaService, type ObjectWithFields } from './schema.service';
 
 const MAX_PAGE_SIZE = 100;
 
@@ -104,6 +113,73 @@ export class RecordsQueryService {
     );
   }
 
+  /** The target records of each link filtered on that the caller may see, for `filterSql`. */
+  private async linkTargets(
+    tx: TenantTransaction,
+    ctx: RequestContext,
+    object: ObjectWithFields,
+    groups: FilterGroup[],
+  ): Promise<LinkTargets> {
+    const targets = new Map<string, Prisma.Sql>();
+    for (const field of linkFieldsIn(groups, object.fields)) {
+      const slug = (field.config as { target?: unknown } | null)?.target;
+      if (typeof slug !== 'string') continue;
+      const other = await this.schema.loadObject(tx, ctx, slug);
+      const scopes = await resolveScopes(tx, ctx, other.id, 'read');
+      targets.set(
+        field.name,
+        Prisma.sql`r."object_type_id" = ${other.id} AND ${visibilitySql(ctx, scopes, 'read')}`,
+      );
+    }
+    return targets;
+  }
+
+  /** Which records a link column is filled with, and how many of the matching records have each. */
+  private async linkFacets(
+    tx: TenantTransaction,
+    ctx: RequestContext,
+    object: ObjectWithFields,
+    field: ObjectWithFields['fields'][number],
+    where: Prisma.Sql,
+  ) {
+    const { link, target } = field.config as { link?: string; target?: string };
+    if (!link || !target) {
+      throw validationFailed([
+        { field: field.name, code: 'INVALID_FIELD', message: 'This field cannot be used for a column filter' },
+      ]);
+    }
+    const other = await this.schema.loadObject(tx, ctx, target);
+    const scopes = await resolveScopes(tx, ctx, other.id, 'read');
+    const counts = await tx.$queryRaw<{ id: bigint | null; count: bigint }[]>(Prisma.sql`
+      SELECT l."target_id" AS id, count(*) AS count FROM object_record r
+      LEFT JOIN LATERAL (
+        SELECT a."target_id" FROM association a
+        WHERE a."organization_id" = r."organization_id" AND a."source_id" = r."id"
+          AND a."definition_id" = (
+            SELECT d."id" FROM association_definition d
+            WHERE d."organization_id" = r."organization_id" AND d."name" = ${link})
+          AND a."target_id" IN (
+            SELECT r."id" FROM object_record r
+            WHERE r."object_type_id" = ${other.id} AND r."deleted_at" IS NULL
+              AND ${visibilitySql(ctx, scopes, 'read')})
+      ) l ON TRUE
+      WHERE ${where}
+      GROUP BY 1 ORDER BY count DESC, id ASC NULLS FIRST LIMIT 1001`);
+    const rows = await tx.objectRecord.findMany({
+      where: { id: { in: counts.flatMap((entry) => (entry.id === null ? [] : [entry.id])) } },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return {
+      results: counts.slice(0, 1000).map((entry) => ({
+        value: entry.id === null ? null : String(entry.id),
+        label:
+          entry.id === null ? null : recordLabel(other, entry.id, byId.get(entry.id)?.properties),
+        count: Number(entry.count),
+      })),
+      truncated: counts.length > 1000,
+    };
+  }
+
   /** Distinct values/counts over the complete visible result set, for header checklists. */
   async facets(ctx: RequestContext, objectName: string, body: unknown) {
     const input = parse(filterBody.extend({ field: z.string().min(1) }), body);
@@ -111,7 +187,7 @@ export class RecordsQueryService {
     return this.records.tenant(ctx, async (tx) => {
       const object = await this.schema.loadObject(tx, ctx, objectName);
       const field = object.fields.find((candidate) => candidate.name === input.field);
-      if (!field || field.sensitive || field.type === 'LINK') {
+      if (!field || field.sensitive) {
         throw validationFailed([
           {
             field: input.field,
@@ -120,14 +196,28 @@ export class RecordsQueryService {
           },
         ]);
       }
+      const groups = input.filter_groups as FilterGroup[];
+      const scopes = await resolveScopes(tx, ctx, object.id, 'read');
+      const targets = await this.linkTargets(tx, ctx, object, groups);
+      if (field.type === 'LINK') {
+        return this.linkFacets(
+          tx,
+          ctx,
+          object,
+          field,
+          Prisma.sql`r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id}
+            AND r."deleted_at" IS NULL AND ${visibilitySql(ctx, scopes, 'read')}
+            AND ${filterSql(groups, object.fields, targets)}
+            AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}`,
+        );
+      }
       const column = resolveColumn(input.field, object.fields, 'filter');
       if ('code' in column) throw validationFailed([column]);
-      const scopes = await resolveScopes(tx, ctx, object.id, 'read');
       const values = await tx.$queryRaw<{ value: unknown; count: bigint }[]>(Prisma.sql`
         SELECT ${column.expr} AS value, count(*) AS count FROM object_record r
         WHERE r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id}
           AND r."deleted_at" IS NULL AND ${visibilitySql(ctx, scopes, 'read')}
-          AND ${filterSql(input.filter_groups as FilterGroup[], object.fields)}
+          AND ${filterSql(groups, object.fields, targets)}
           AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}
         GROUP BY 1 ORDER BY count DESC, value ASC NULLS FIRST LIMIT 1001`);
       return {
@@ -179,9 +269,10 @@ export class RecordsQueryService {
     return this.records.tenant(ctx, async (tx) => {
       const object = await this.schema.loadObject(tx, ctx, objectName);
       const scopes = await resolveScopes(tx, ctx, object.id, 'read');
+      const targets = await this.linkTargets(tx, ctx, object, groups);
       const where = Prisma.sql`
         r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id} AND r."deleted_at" IS NULL
-        AND ${visibilitySql(ctx, scopes, 'read')} AND ${filterSql(groups, object.fields)}
+        AND ${visibilitySql(ctx, scopes, 'read')} AND ${filterSql(groups, object.fields, targets)}
         AND ${assignedSql(assignedTo)}`;
       const order = orderSql(sorting, object.fields);
 
