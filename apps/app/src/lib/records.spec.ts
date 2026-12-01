@@ -426,3 +426,23 @@ describe('scopeBody', () => {
     expect(scopeBody(body, undefined, '7')).toBe(body);
   });
 });
+
+describe('link filters in the URL', () => {
+  const link = {
+    name: 'campaigns', label: 'Campaigns', type: 'LINK', required: false, unique: false, filterable: false,
+    read_only: false, sensitive: false, max_length: null, config: { link: 'prospect_campaign', target: 'campaign' },
+  } as FieldDef;
+
+  it('honours record ids and emptiness, drops text and bad ids, and names the records', () => {
+    expect(parseFilters(['campaigns~IN~["7",null]', 'campaigns~IS_NULL~'], [link])).toEqual([
+      { field: 'campaigns', op: 'IN', value: '["7",null]' },
+      { field: 'campaigns', op: 'IS_NULL', value: '' },
+    ]);
+    const reverse = { ...link, name: 'prospects', config: { target: 'prospect' } } as FieldDef;
+    expect(parseFilters(['prospects~IS_NULL~'], [reverse])).toEqual([]);
+    expect(parseFilters(['campaigns~IN~["x"]', 'campaigns~CONTAINS~a', 'campaigns~EQUALS~7'], [link])).toEqual([]);
+    expect(describeFilter([link], { field: 'campaigns', op: 'IN', value: '["7",null]' }, {}, { campaigns: { 7: 'Spring' } })).toBe(
+      'Campaigns is any of Spring, (Blank)',
+    );
+  });
+});

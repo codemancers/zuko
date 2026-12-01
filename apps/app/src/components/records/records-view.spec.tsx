@@ -2110,6 +2110,27 @@ describe('records workspace recovery', () => {
     expect(navigation.params.get('q')).toBeNull();
   });
 
+  it('offers Clear all even with a single filter, and it removes the filter', async () => {
+    fakeBackend([ada()]);
+    navigation.reset('f=last_name~CONTAINS~Lovelace');
+    render(<RecordsView object="contact" />);
+    await screen.findByText('Lovelace');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(navigation.params.get('f')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
+  });
+
+  it('shows the same blank slate when a column filter leaves no rows', async () => {
+    fakeBackend([ada()]);
+    navigation.reset('f=last_name~CONTAINS~nobody');
+    render(<RecordsView object="contact" />);
+    await screen.findByText(/No contacts match the filters/);
+    expect(screen.queryByText(/No rows match/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+    expect(await screen.findByText('Lovelace')).toBeTruthy();
+    expect(navigation.params.get('f')).toBeNull();
+  });
+
   it('keeps failed link loads separate from editable record details and retries them', async () => {
     const options = {
       failLinkLoad: true,

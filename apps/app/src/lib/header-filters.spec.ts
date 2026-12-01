@@ -95,3 +95,43 @@ describe('sheet header filters', () => {
     ).toEqual([{ field: 'owner', op: 'IN', value: '["2"]' }]);
   });
 });
+
+describe('filtering by a link column', () => {
+  const campaigns = field('campaigns', 'LINK', {
+    filterable: false,
+    config: { link: 'prospect_campaign', target: 'campaign', many: true },
+  });
+  const all = [...fields, campaigns];
+  const facets = {
+    campaigns: [
+      { value: '7', label: 'Spring', count: 2 },
+      { value: '8', label: 'Summit', count: 1 },
+      { value: null, label: null, count: 4 },
+    ],
+  };
+
+  it('offers a checklist for the side that holds the link, not for the reverse side', () => {
+    expect(headerFilterKind(campaigns)).toBe('values');
+    expect(headerFilterKind(field('prospects', 'LINK', { filterable: false }))).toBeUndefined();
+  });
+
+  it('shows the picked records by name and sends their ids', () => {
+    const picked = [{ id: 'campaigns', value: ['Summit'] }];
+    expect(mergeHeaderFilters(all, [], picked, [], facets, [])).toEqual([
+      { field: 'campaigns', op: 'IN', value: '["8"]' },
+    ]);
+    const filters: ColumnFilter[] = [{ field: 'campaigns', op: 'IN', value: '["7",null]' }];
+    expect(toHeaderFilters(all, filters, [], facets)).toEqual([
+      { id: 'campaigns', value: ['Spring', null] },
+    ]);
+  });
+
+  it('keeps a picked record that is not in the checklist, by its id', () => {
+    const filters: ColumnFilter[] = [{ field: 'campaigns', op: 'IN', value: '["9"]' }];
+    const shown = toHeaderFilters(all, filters, [], facets);
+    expect(shown).toEqual([{ id: 'campaigns', value: ['#9'] }]);
+    expect(mergeHeaderFilters(all, [], [{ id: 'campaigns', value: ['#9', 'Spring'] }], filters, facets, [])).toEqual([
+      { field: 'campaigns', op: 'IN', value: '["9","7"]' },
+    ]);
+  });
+});
