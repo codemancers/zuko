@@ -19,6 +19,7 @@ Nx + pnpm monorepo: `apps/backend` (NestJS, Prisma 7, Postgres), `apps/app` (Nex
 ## Tests
 
 - DB-backed tests need their own `TEST_DATABASE_URL` (see `.env.example`), never the dev database.
+- **e2e runs the server as a restricted role** (not a superuser, no RLS bypass), like production, so a query outside `withTenant` fails in tests as it does there. Create it with `DATABASE_URL=<test db owner url> node apps/backend-e2e/scripts/restricted-role.mjs` and start the backend with the URL it prints; `global-setup` refuses a server that bypasses RLS (`E2E_ALLOW_SUPERUSER=1` skips the check).
 - Clean up only rows your test created (scoped by a per-run suffix): specs run in parallel on one server and database.
 
 ## Agent skills
