@@ -117,6 +117,8 @@ function fakeBackend(
   options: {
     missingDefinition?: boolean;
     failList?: boolean;
+    /** A page of the list (from 1) that the server refuses. */
+    failPage?: number;
     admin?: boolean;
     keepChoice?: string;
     needsForm?: boolean;
@@ -360,6 +362,8 @@ function fakeBackend(
               ) * (direction === 'desc' ? -1 : 1),
           )
         : state.records;
+      if (options.failPage && Number(query.get('page')) === options.failPage)
+        throw new ApiError('The server is unavailable', 500);
       const result = paged(rows, Number(query.get('page')), Number(query.get('page_size')));
       return {
         ...result,
@@ -666,69 +670,22 @@ describe('RecordsView', () => {
   });
 
   describe('adding', () => {
-    const addRow = async () => {
-      fireEvent.click((await screen.findAllByRole('button', { name: 'Add contact' }))[0]);
-      return screen.findByPlaceholderText('New contact');
-    };
-
-    it('adds a row to the sheet to type into, and saves it on Enter', async () => {
-      const backend = fakeBackend([grace()]);
+    it('opens the form in the drawer, whatever the object needs, and the new record joins the list', async () => {
+      const backend = fakeBackend([grace()]); // only its first field is required
       render(<RecordsView object="contact" />);
-      const input = await addRow();
-      expect(navigation.params.get('new')).toBe('1');
-      expect(screen.queryByRole('dialog')).toBeNull(); // no form: the row is the form
+      await waitFor(() => fireEvent.click(screen.getAllByRole('button', { name: 'Add contact' })[0]));
 
-      fireEvent.change(input, { target: { value: ' Linus ' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
+      const dialog = await screen.findByRole('dialog');
+      expect(navigation.params.get('new')).toBe('1');
+      fireEvent.change(within(dialog).getByLabelText(/First name/), { target: { value: ' Linus ' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
       expect(await screen.findByRole('button', { name: 'Linus' })).toBeTruthy();
-      await waitFor(() => expect(screen.queryByPlaceholderText('New contact')).toBeNull());
-      expect(navigation.params.has('new')).toBe(false);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       const post = backend.calls.find(
         (c) => c.init?.method === 'POST' && c.path.endsWith('/records'),
       );
-      expect(post?.init?.json).toEqual({ properties: { first_name: 'Linus' } });
-    });
-
-    it('lets the rest be filled in afterwards, in place', async () => {
-      const backend = fakeBackend([]);
-      render(<RecordsView object="contact" />);
-      const input = await addRow();
-      fireEvent.change(input, { target: { value: 'Linus' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
-      await screen.findByRole('button', { name: 'Linus' });
-
-      fireEvent.change(await screen.findByLabelText('Stage'), { target: { value: 'lead' } });
-      await waitFor(() =>
-        expect(backend.calls.find((c) => c.init?.method === 'PATCH')?.init?.json).toEqual({
-          properties: { stage: 'lead' },
-        }),
-      );
-    });
-
-    it('drops the row when Escape is pressed, and sends nothing', async () => {
-      const backend = fakeBackend([grace()]);
-      render(<RecordsView object="contact" />);
-      const input = await addRow();
-      fireEvent.keyDown(input, { key: 'Escape' });
-      await waitFor(() => expect(screen.queryByPlaceholderText('New contact')).toBeNull());
-      expect(navigation.params.has('new')).toBe(false);
-      expect(
-        backend.calls.some(
-          (c) => c.init?.method === 'POST' && c.path === '/api/v1/objects/contact/records',
-        ),
-      ).toBe(false);
-    });
-
-    it("shows the server's complaint on the row and keeps what was typed", async () => {
-      fakeBackend([ada()]);
-      render(<RecordsView object="contact" />);
-      const input = await addRow();
-      fireEvent.change(input, { target: { value: 'Nobody' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
-      expect((await screen.findAllByText(/may not be 'Nobody'/)).length).toBeGreaterThan(0);
-      expect(screen.getAllByText('Nobody').length).toBeGreaterThan(0); // what was typed is kept, to fix and retry
-      expect(navigation.params.get('new')).toBe('1'); // and the row is still there
+      expect(post?.init?.json).toMatchObject({ properties: { first_name: 'Linus' } });
     });
 
     it('is added in the form when the object needs more than its first field', async () => {
@@ -1983,43 +1940,101 @@ describe('RecordsView', () => {
       expect(navigation.search).toBe(''); // and the URL is clean again
     });
 
-    it('shows every record in one scrolling sheet, however many requests that takes', async () => {
+    it('fetches the next rows as the end of the sheet is scrolled to, and draws only the rows on screen', async () => {
       const backend = fakeBackend(
         Array.from({ length: 230 }, (_, i) =>
           row({ first_name: `Person ${String(i + 1).padStart(3, '0')}` }),
         ),
       );
       render(<RecordsView object="contact" />);
+      const pagesAsked = () =>
+        backend.calls
+          .filter((c) => c.path.includes('/records?'))
+          .map((c) => new URLSearchParams(c.path.split('?')[1]).get('page'));
+      const scrollTo = (top: number) => {
+        const sheet = screen.getByRole('table');
+        sheet.scrollTop = top;
+        fireEvent.scroll(sheet);
+      };
 
       expect(await screen.findByRole('button', { name: 'All (230)' })).toBeTruthy();
-      expect(await screen.findByRole('button', { name: 'Person 230' })).toBeTruthy(); // the last one, no paging needed
-      expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+      expect(await screen.findByRole('button', { name: 'Person 001' })).toBeTruthy();
+      expect(pagesAsked()).toEqual(['1']); // only what is needed so far
+      expect(screen.queryByRole('button', { name: 'Person 100' })).toBeNull(); // and not all of it is drawn
+
+      scrollTo(95 * 32); // near the end of the 100 held
+      await waitFor(() => expect(pagesAsked()).toEqual(['1', '2']));
+      scrollTo(195 * 32);
+      await waitFor(() => expect(pagesAsked()).toEqual(['1', '2', '3']));
+      scrollTo(229 * 32);
+      expect(await screen.findByRole('button', { name: 'Person 230' })).toBeTruthy(); // the last one
+      expect(screen.queryByRole('button', { name: 'Person 001' })).toBeNull(); // the first is far above
       expect(screen.queryByText(/Showing/)).toBeNull();
-      const listing = backend.calls.filter((c) => c.path.includes('/records?'));
-      expect(listing.map((c) => new URLSearchParams(c.path.split('?')[1]).get('page'))).toEqual([
-        '1',
-        '2',
-        '3',
-      ]); // 100 a request
-    }, 30_000); // 230 rows of a wide sheet is a lot for jsdom
+      expect(pagesAsked()).toEqual(['1', '2', '3']); // nothing is fetched twice
+    }, 30_000);
+  });
 
-    it('says so, and points to search, when a list is longer than the sheet takes', async () => {
-      fakeBackend(
-        Array.from({ length: 60 }, (_, i) =>
-          row({ first_name: `Person ${String(i + 1).padStart(2, '0')}` }),
-        ),
+  describe('scroll loading, further', () => {
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        row({ first_name: `Person ${String(i + 1).padStart(3, '0')}` }),
       );
-      render(<RecordsView object="contact" maxRows={25} />);
+    const scrollTo = (top: number) => {
+      const sheet = screen.getByRole('table');
+      sheet.scrollTop = top;
+      fireEvent.scroll(sheet);
+    };
+    const pageAsks = (backend: ReturnType<typeof fakeBackend>, page: string) =>
+      backend.calls.filter(
+        (c) =>
+          c.path.includes('/records?') &&
+          new URLSearchParams(c.path.split('?')[1]).get('page') === page,
+      ).length;
 
-      expect(await screen.findByRole('button', { name: 'All (60)' })).toBeTruthy();
-      expect(
-        await screen.findByText(
-          /Showing the first 25 of 60 contacts. Use Cmd\+K to narrow them down./,
-        ),
-      ).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Person 25' })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Person 26' })).toBeNull();
-    });
+    it('asks once for a page that fails, and says so, instead of asking again and again', async () => {
+      const backend = fakeBackend(many(230), { failPage: 2 });
+      render(<RecordsView object="contact" />);
+      expect(await screen.findByRole('button', { name: 'Person 001' })).toBeTruthy();
+
+      scrollTo(95 * 32);
+      expect(await screen.findByText(/The server is unavailable/)).toBeTruthy();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      });
+      expect(pageAsks(backend, '2')).toBe(1);
+    }, 30_000);
+
+    it('keeps the row with the focus drawn when it is scrolled far out of view, so an edit is not lost', async () => {
+      fakeBackend(many(230));
+      render(<RecordsView object="contact" />);
+      const first = await screen.findByRole('button', { name: 'Person 001' });
+      act(() => first.focus());
+
+      scrollTo(60 * 32); // the first rows are far above the window now
+      expect(await screen.findByRole('button', { name: 'Person 060' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Person 001' })).toBe(first); // the same element: not remounted
+      expect(screen.queryByRole('button', { name: 'Person 002' })).toBeNull(); // others are not kept
+
+      act(() => first.blur()); // nothing holds it any more
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Person 001' })).toBeNull());
+    }, 30_000);
+
+    it('fetches the pages it holds again after a save, instead of starting over from the first', async () => {
+      const backend = fakeBackend(many(230));
+      render(<RecordsView object="contact" />);
+      expect(await screen.findByRole('button', { name: 'Person 001' })).toBeTruthy();
+      scrollTo(95 * 32);
+      await waitFor(() => expect(pageAsks(backend, '2')).toBe(1));
+
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Add contact' }))[0]);
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText(/First name/), { target: { value: 'Newbie' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+      // Both pages are fetched again, in the same query: the list keeps its length.
+      await waitFor(() => expect(pageAsks(backend, '2')).toBe(2));
+      expect(pageAsks(backend, '1')).toBe(2);
+    }, 30_000);
   });
 
   describe('the URL', () => {
@@ -2051,7 +2066,7 @@ describe('RecordsView', () => {
 
       fireEvent.click(screen.getAllByRole('button', { name: 'Add contact' })[0]);
       await waitFor(() => expect(navigation.params.get('new')).toBe('1'));
-      expect(await screen.findByPlaceholderText('New contact')).toBeTruthy();
+      expect(await screen.findByRole('dialog')).toBeTruthy();
     });
 
     it('restores search and sort from a link', async () => {
@@ -2083,14 +2098,6 @@ describe('RecordsView', () => {
           'Person 25',
         ),
       );
-    });
-
-    it('shows the new row to type into from a link', async () => {
-      navigation.reset('new=1');
-      fakeBackend(people(3));
-      render(<RecordsView object="contact" />);
-      expect(await screen.findByPlaceholderText('New contact')).toBeTruthy();
-      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('opens the add form from a link when the object needs one', async () => {
