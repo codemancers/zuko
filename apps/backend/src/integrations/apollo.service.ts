@@ -5,8 +5,8 @@ import type { RequestContext } from '../crm/context';
 import { assertCan } from '../crm/permissions';
 import { RecordsService, toId } from '../crm/records.service';
 import { SchemaService } from '../crm/schema.service';
+import { SourcesService } from '../crm/sources.service';
 import { writeAuditEvent } from '../libs/better-auth/audit-sink';
-import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { requestInfo } from '../connections/http';
 import {
@@ -43,6 +43,7 @@ export class ApolloService {
     private readonly kosha: KoshaClient,
     private readonly records: RecordsService,
     private readonly schema: SchemaService,
+    private readonly sources: SourcesService,
   ) {}
 
   async status(ctx: RequestContext) {
@@ -111,8 +112,14 @@ export class ApolloService {
         where: { organizationId: ctx.organizationId, recordId },
         orderBy: { fetchedAt: 'desc' },
       });
+      // Every lookup is kept; this is what each provider says now, so the newest of each kind.
+      const seen = new Set<string>();
+      const latest = rows.filter((row) => {
+        const key = `${row.provider}|${row.subject}`;
+        return seen.has(key) ? false : (seen.add(key), true);
+      });
       return {
-        results: rows.map((row) => ({
+        results: latest.map((row) => ({
           provider: row.provider,
           subject: row.subject,
           external_id: row.externalId,
@@ -181,24 +188,13 @@ export class ApolloService {
 
     const plan = planUpdate(match.values, current, fieldNames, input.overwrite);
     // The raw response is kept even when nothing new fits a field, so it can be mapped again later.
+    // Each lookup is kept beside the earlier ones: Apollo's data changes, and what it said before is history.
     await this.prisma.withTenant({ organizationId: ctx.organizationId, actorId: ctx.userId }, (tx) =>
-      tx.recordEnrichment.upsert({
-        where: { recordId_provider_subject: { recordId, provider: 'apollo', subject } },
-        create: {
-          organizationId: ctx.organizationId,
-          recordId,
-          provider: 'apollo',
-          subject,
-          externalId: match.externalId,
-          payload: upstream.body as Prisma.InputJsonValue,
-          requestedBy: ctx.userId,
-        },
-        update: {
-          externalId: match.externalId,
-          payload: upstream.body as Prisma.InputJsonValue,
-          requestedBy: ctx.userId,
-          fetchedAt: new Date(),
-        },
+      this.sources.recordSource(tx, ctx, recordId, {
+        provider: 'apollo',
+        subject,
+        externalId: match.externalId,
+        payload: upstream.body,
       }),
     );
 

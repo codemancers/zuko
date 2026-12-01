@@ -10,6 +10,7 @@ export const toolScopes: Readonly<Record<string, string>> = {
   count_by_field: 'records:read',
   get_record: 'records:read',
   get_record_history: 'records:read',
+  get_sources: 'records:read',
   list_linked_records: 'records:read',
   list_assignments: 'records:read',
   list_comments: 'comments:read',

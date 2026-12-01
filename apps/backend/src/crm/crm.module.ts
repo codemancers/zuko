@@ -21,6 +21,8 @@ import { RecordsService } from './records.service';
 import { SchemaService } from './schema.service';
 import { AssignmentsService } from './assignments.service';
 import { SharesService } from './shares.service';
+import { SourcesController } from './sources.controller';
+import { SourcesService } from './sources.service';
 
 @Module({
   exports: [
@@ -31,6 +33,7 @@ import { SharesService } from './shares.service';
     DirectoryService,
     CrmContextService,
     RecordFilesService,
+    SourcesService,
   ],
   controllers: [
     ObjectsController,
@@ -41,6 +44,7 @@ import { SharesService } from './shares.service';
     DirectoryController,
     EveController,
     HarnessController,
+    SourcesController,
   ],
   providers: [
     SchemaService,
@@ -56,6 +60,7 @@ import { SharesService } from './shares.service';
     HarnessGrantsService,
     CrmContextService,
     RecordFilesService,
+    SourcesService,
     { provide: APP_FILTER, useClass: CrmExceptionFilter },
   ],
 })

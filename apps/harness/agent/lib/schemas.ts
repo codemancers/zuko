@@ -105,3 +105,27 @@ export const fileIds = z
   .max(10)
   .optional()
   .describe('Files to attach, by id. Files are uploaded first (save_file, or the person attaches them); they are never sent inline.');
+
+export const sourceInput = z
+  .object({
+    provider: z.string().describe('The system the data came from, lowercase, e.g. "apollo".'),
+    subject: z
+      .enum(['PERSON', 'ORGANIZATION', 'CAMPAIGN'])
+      .describe('What it describes: PERSON for a prospect, lead or contact; ORGANIZATION for a company; CAMPAIGN for a campaign.'),
+    id: z.string().describe("The provider's id for this record (an Apollo Contact id, or a Sequence id)."),
+    secondary_id: z.string().optional().describe("The provider's second id for the same thing, when it has one (an Apollo person id). Leave it out when unknown."),
+    payload: z.record(z.string(), z.unknown()).describe("The provider's response as it was received, up to 1 MB. Kept apart from the properties."),
+    fetched_at: z.string().optional().describe('When the provider returned it (ISO 8601); defaults to now.'),
+    match: z
+      .object({ verified_email: z.string().optional() })
+      .optional()
+      .describe('An email the provider has verified, used to reuse an existing record that has none of the ids. A name never matches.'),
+  })
+  .optional()
+  .describe(
+    'Where this record came from. With it, the record is found by its ids and reused if it exists (nothing is duplicated), otherwise created; its properties only fill empty fields, and the payload is kept beside earlier ones. A conflicting identity is refused, not merged. Needs no provider lookup, so it costs nothing.',
+  );
+export const restrictionsInput = z
+  .record(z.string(), z.literal(true))
+  .optional()
+  .describe('Boolean fields to turn on because the source says so (unsubscribed, do_not_call, bounced). They can only be set, never cleared; leave out anything the source does not say.');
