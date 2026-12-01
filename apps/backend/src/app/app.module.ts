@@ -29,6 +29,8 @@ import { AppService } from './app.service';
       useFactory: (prisma: PrismaService, setup: OrganizationSetupService) => ({
         auth: createAuth(prisma, (id) => setup.attach(id)),
         disableTrustedOriginsCors: true,
+        // A batch of records with their provider payloads is megabytes; the 100 kb default refuses even a few.
+        bodyParser: { json: { limit: '16mb' } },
       }),
     }),
   ],

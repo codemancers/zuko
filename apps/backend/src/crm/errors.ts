@@ -79,6 +79,10 @@ export class CrmExceptionFilter implements ExceptionFilter {
       code = `HTTP_${status}`;
       const body = exception.getResponse();
       message = typeof body === 'string' ? body : ((body as { message?: string }).message ?? exception.message);
+    } else if ((exception as { type?: unknown } | null)?.type === 'entity.too.large') {
+      status = 413;
+      code = 'PAYLOAD_TOO_LARGE';
+      message = 'The request is too large. Send fewer items in one request.';
     } else if (prismaCode === 'P2002') {
       status = 409;
       code = 'CONFLICT';
