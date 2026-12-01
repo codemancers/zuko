@@ -128,5 +128,9 @@ describe('filterSql on a link', () => {
     expect(asked({ field_path: 'campaigns', operator: 'IN', values: ['x'] })).toEqual(['campaigns:INVALID_FIELD']);
     expect(asked({ field_path: 'campaigns', operator: 'CONTAINS', value: 'x' })).toEqual(['campaigns:INVALID_FIELD']);
     expect(asked({ field_path: 'campaigns', operator: 'IS_NULL' })).toEqual([]);
+    const hidden = field({ name: 'secret', type: 'LINK', sensitive: true, config: { link: 'x', target: 'campaign' } });
+    expect(
+      errorsOf(() => filterSql(group({ field_path: 'secret', operator: 'IS_NULL' }), [hidden], new Map([['secret', Prisma.sql`TRUE`]]))),
+    ).toEqual(['secret:INVALID_FIELD']);
   });
 });

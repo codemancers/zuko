@@ -438,6 +438,8 @@ describe('link filters in the URL', () => {
       { field: 'campaigns', op: 'IN', value: '["7",null]' },
       { field: 'campaigns', op: 'IS_NULL', value: '' },
     ]);
+    const reverse = { ...link, name: 'prospects', config: { target: 'prospect' } } as FieldDef;
+    expect(parseFilters(['prospects~IS_NULL~'], [reverse])).toEqual([]);
     expect(parseFilters(['campaigns~IN~["x"]', 'campaigns~CONTAINS~a', 'campaigns~EQUALS~7'], [link])).toEqual([]);
     expect(describeFilter([link], { field: 'campaigns', op: 'IN', value: '["7",null]' }, {}, { campaigns: { 7: 'Spring' } })).toBe(
       'Campaigns is any of Spring, (Blank)',

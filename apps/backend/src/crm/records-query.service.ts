@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import * as z from 'zod';
 import { Prisma } from '../generated/prisma/client';
 import type { RequestContext } from './context';
-import { AssociationsService } from './associations.service';
+import { AssociationsService, recordLabel } from './associations.service';
 import { parse, validationFailed } from './errors';
 import { idField } from './ids';
 import { assertCan, resolveScopes, visibilitySql } from './permissions';
@@ -15,7 +15,6 @@ import {
   type FilterGroup,
   type LinkTargets,
 } from './query';
-import { recordLabel } from './associations.service';
 import { RecordsService } from './records.service';
 import type { TenantTransaction } from '../prisma/prisma.service';
 import { SchemaService, type ObjectWithFields } from './schema.service';
@@ -166,7 +165,10 @@ export class RecordsQueryService {
       WHERE ${where}
       GROUP BY 1 ORDER BY count DESC, id ASC NULLS FIRST LIMIT 1001`);
     const rows = await tx.objectRecord.findMany({
-      where: { id: { in: counts.flatMap((entry) => (entry.id === null ? [] : [entry.id])) } },
+      where: {
+        id: { in: counts.flatMap((entry) => (entry.id === null ? [] : [entry.id])) },
+        deletedAt: null,
+      },
     });
     const byId = new Map(rows.map((row) => [row.id, row]));
     return {

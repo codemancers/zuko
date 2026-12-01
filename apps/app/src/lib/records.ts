@@ -548,7 +548,9 @@ export function parseFilters(raw: string[], fields: FieldDef[]): ColumnFilter[] 
     const [field, op, ...rest] = item.split('~');
     const value = rest.join('~');
     const def = fields.find((f) => f.name === field);
-    const allowed = def?.filterable || def?.type === 'LINK' ? FILTER_OPS[def.type]?.find((o) => o.op === op) : undefined;
+    // A link has no `filterable` flag: only the side holding the field (it names its link) can be asked.
+    const filterable = def?.type === 'LINK' ? !!def.config.link && !def.sensitive : def?.filterable;
+    const allowed = def && filterable ? FILTER_OPS[def.type]?.find((o) => o.op === op) : undefined;
     if (!def || !allowed) continue;
     if (allowed.op === 'IN') {
       try {

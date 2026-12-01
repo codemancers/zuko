@@ -135,7 +135,7 @@ function compileLink(
   };
   const link = (field.config as { link?: unknown } | null)?.link;
   const visible = targets.get(field.name);
-  if (typeof link !== 'string' || !visible) {
+  if (typeof link !== 'string' || !visible || field.sensitive) {
     return bad(`Field '${field.name}' cannot be filtered`);
   }
   const linked = (ids?: bigint[]) => Prisma.sql`EXISTS (
