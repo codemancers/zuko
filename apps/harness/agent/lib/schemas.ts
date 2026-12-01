@@ -61,6 +61,13 @@ export const assignee = z
   .optional()
   .describe('Member user id from list_members; null leaves it unassigned.');
 
+export const ownedBy = z
+  .string()
+  .optional()
+  .describe(
+    'Only records this member owns: "me" for yourself, or a user id from list_members. The owner is who the record belongs to (the creator, unless changed), which is different from being assigned to it.',
+  );
+
 export const filterGroups = z
   .array(
     z.object({

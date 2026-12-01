@@ -1,6 +1,6 @@
 import { defineTool } from 'eve/tools';
 import * as z from 'zod';
-import { object, filterGroups } from '../lib/schemas';
+import { object, filterGroups, ownedBy } from '../lib/schemas';
 import { crmRequest, recordsPath, crmOutput } from '../lib/backend';
 
 export default defineTool({
@@ -16,12 +16,14 @@ export default defineTool({
       .string()
       .optional()
       .describe('Only records this member is assigned to, in any role: "me" for yourself, or a user id from list_members.'),
+    owned_by: ownedBy,
   }),
   execute: (input, ctx) =>
     crmRequest(ctx, 'POST', recordsPath(input.object) + '/facets', {
       field: input.field,
       filter_groups: input.filter_groups,
       assigned_to: input.assigned_to,
+      owned_by: input.owned_by,
     }),
   toModelOutput: crmOutput,
 });

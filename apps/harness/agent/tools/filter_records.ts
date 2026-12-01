@@ -1,6 +1,6 @@
 import { defineTool } from 'eve/tools';
 import * as z from 'zod';
-import { object, filterGroups } from '../lib/schemas';
+import { object, filterGroups, ownedBy } from '../lib/schemas';
 import { crmRequest, recordsPath, crmOutput } from '../lib/backend';
 
 export default defineTool({
@@ -22,6 +22,7 @@ export default defineTool({
       .string()
       .optional()
       .describe('Only records this member is assigned to, in any role: "me" for yourself, or a user id from list_members. Use it to find your tasks.'),
+    owned_by: ownedBy,
     include_links: z
       .boolean()
       .optional()
@@ -31,6 +32,7 @@ export default defineTool({
     crmRequest(ctx, 'POST', recordsPath(input.object) + '/filter', {
       filter_groups: input.filter_groups,
       assigned_to: input.assigned_to,
+      owned_by: input.owned_by,
       pagination: input.pagination,
       sort: input.sort,
       include: input.include_links ? ['associations'] : [],

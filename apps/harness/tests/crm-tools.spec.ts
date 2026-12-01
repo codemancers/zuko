@@ -393,6 +393,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('CRM tool integration', () => {
     expect(
       perStatus.results.reduce((sum: number, entry: { count: number }) => sum + entry.count, 0),
     ).toBe(howMany.count);
+    // The tasks this person owns (they created them), counted, and the same through the filter.
+    const owned = await count.execute!({ object: 'task', filter_groups: [], owned_by: 'me' }, ctx);
+    expect(owned.count).toBeGreaterThanOrEqual(1);
+    expect((await filter.execute!({ object: 'task', filter_groups: [], owned_by: 'me' }, ctx)).metadata.total_elements).toBe(owned.count);
     // What cannot be counted by comes back as an error, not a count.
     expect(await countBy.execute!({ object: 'task', field: 'missing', filter_groups: [] }, ctx)).toHaveProperty('zuko_error');
 

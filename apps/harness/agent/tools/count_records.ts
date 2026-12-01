@@ -1,6 +1,6 @@
 import { defineTool } from 'eve/tools';
 import * as z from 'zod';
-import { object, filterGroups } from '../lib/schemas';
+import { object, filterGroups, ownedBy } from '../lib/schemas';
 import { crmRequest, recordsPath, crmOutput } from '../lib/backend';
 
 export default defineTool({
@@ -13,11 +13,13 @@ export default defineTool({
       .string()
       .optional()
       .describe('Only records this member is assigned to, in any role: "me" for yourself, or a user id from list_members. For example, "how many tasks are assigned to me?".'),
+    owned_by: ownedBy,
   }),
   execute: async (input, ctx) => {
     const result = await crmRequest(ctx, 'POST', recordsPath(input.object) + '/filter', {
       filter_groups: input.filter_groups,
       assigned_to: input.assigned_to,
+      owned_by: input.owned_by,
       pagination: { page: 1, page_size: 1 },
     });
     const total = (result as { metadata?: { total_elements?: unknown } } | null)?.metadata
