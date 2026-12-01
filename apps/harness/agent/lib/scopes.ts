@@ -6,6 +6,8 @@ export const toolScopes: Readonly<Record<string, string>> = {
   list_teams: 'directory:read',
   list_records: 'records:read',
   filter_records: 'records:read',
+  count_records: 'records:read',
+  count_by_field: 'records:read',
   get_record: 'records:read',
   get_record_history: 'records:read',
   list_linked_records: 'records:read',

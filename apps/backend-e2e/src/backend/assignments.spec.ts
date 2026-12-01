@@ -116,6 +116,29 @@ describe('assignments', () => {
     expect(await roles(id)).toEqual({ [alice.id]: 'REVIEWER', [bob.id]: 'COLLABORATOR' });
   });
 
+  it('finds the records a member owns, which is not the same as being assigned to them', async () => {
+    const hers = ok(await alice.post(`${API}/objects/deal/records`, { properties: { name: 'Alice owns this' } }), 201).id as string;
+    const his = await deal('The owner owns this'); // the organization owner's
+    ok(await assign(his, alice, 'ASSIGNEE'), 201); // alice is assigned to it, but does not own it
+    const owned = async (user: User, ownedBy: string, extra: object = {}) =>
+      (ok(await user.post(`${API}/objects/deal/records/filter`, { owned_by: ownedBy, ...extra })).results as { id: string }[]).map((r) => r.id);
+    // "me" is whoever asks; a user id names someone else (that the asker may see).
+    expect(await owned(alice, 'me')).toContain(hers);
+    expect(await owned(alice, 'me')).not.toContain(his);
+    expect(await owned(owner, alice.id)).toContain(hers);
+    expect(await owned(owner, alice.id)).not.toContain(his);
+    expect(await owned(owner, 'me')).toContain(his);
+    expect(await owned(owner, 'me')).not.toContain(hers);
+    // It combines with being assigned: alice owns hers, is assigned to his.
+    expect(await owned(alice, 'me', { assigned_to: 'me' })).not.toContain(his);
+    expect(await owned(owner, 'me', { assigned_to: alice.id })).toEqual(expect.arrayContaining([his]));
+    // The facets count only what matches, and a bad value is refused.
+    const facets = ok(await alice.post(`${API}/objects/deal/records/facets`, { field: 'name', owned_by: 'me' })).results as { value: string }[];
+    expect(facets.map((f) => f.value)).toContain('Alice owns this');
+    expect(facets.map((f) => f.value)).not.toContain('The owner owns this');
+    expect((await alice.post(`${API}/objects/deal/records/filter`, { owned_by: 'someone' })).status).toBe(400);
+  });
+
   it('finds the records a member is assigned to, in any role, on any object', async () => {
     const mine = await deal('Alice has this');
     const reviewing = await deal('Alice reviews this');

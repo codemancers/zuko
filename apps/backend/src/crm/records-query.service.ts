@@ -45,6 +45,10 @@ const assignedSql = (userId: bigint | undefined) =>
         SELECT 1 FROM record_assignment a
         WHERE a."organization_id" = r."organization_id" AND a."record_id" = r."id" AND a."user_id" = ${userId})`;
 
+/** Records a member owns; nothing to narrow when no member is asked for. */
+const ownedSql = (userId: bigint | undefined) =>
+  userId === undefined ? Prisma.sql`TRUE` : Prisma.sql`r."owner_id" = ${userId}`;
+
 const filterBody = z.object({
   filter_groups: z
     .array(
@@ -68,6 +72,8 @@ const filterBody = z.object({
   sort: sort.optional(),
   // Only records this member is assigned to: 'me', or a member's user id.
   assigned_to: z.union([z.literal('me'), idField]).optional(),
+  // Only records this member owns: 'me', or a member's user id.
+  owned_by: z.union([z.literal('me'), idField]).optional(),
   // `associations` adds who each record is linked to, in the same response.
   // `assignments` adds who is assigned to each record, with their role.
   include: z.array(z.enum(['associations', 'assignments'])).default([]),
@@ -112,6 +118,7 @@ export class RecordsQueryService {
       input.sort,
       { associations: input.include.includes('associations'), assignments: input.include.includes('assignments') },
       input.assigned_to === 'me' ? ctx.userId : input.assigned_to,
+      input.owned_by === 'me' ? ctx.userId : input.owned_by,
     );
   }
 
@@ -222,7 +229,8 @@ export class RecordsQueryService {
           Prisma.sql`r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id}
             AND r."deleted_at" IS NULL AND ${visibilitySql(ctx, scopes, 'read')}
             AND ${filterSql(groups, object.fields, targets)}
-            AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}`,
+            AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}
+            AND ${ownedSql(input.owned_by === 'me' ? ctx.userId : input.owned_by)}`,
         );
       }
       const column = resolveColumn(input.field, object.fields, 'filter');
@@ -233,6 +241,7 @@ export class RecordsQueryService {
           AND r."deleted_at" IS NULL AND ${visibilitySql(ctx, scopes, 'read')}
           AND ${filterSql(groups, object.fields, targets)}
           AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}
+            AND ${ownedSql(input.owned_by === 'me' ? ctx.userId : input.owned_by)}
         GROUP BY 1 ORDER BY count DESC, value ASC NULLS FIRST LIMIT 1001`);
       return {
         results: values.slice(0, 1000).map((entry) => ({
@@ -275,6 +284,7 @@ export class RecordsQueryService {
     sorting: { field: string; direction: 'ASC' | 'DESC' } | undefined,
     include: { associations?: boolean; assignments?: boolean } = {},
     assignedTo?: bigint,
+    ownedBy?: bigint,
   ) {
     assertCan(ctx, { record: ['read'] }, 'view records');
     const page = paging.page ?? 1;
@@ -287,7 +297,7 @@ export class RecordsQueryService {
       const where = Prisma.sql`
         r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id} AND r."deleted_at" IS NULL
         AND ${visibilitySql(ctx, scopes, 'read')} AND ${filterSql(groups, object.fields, targets)}
-        AND ${assignedSql(assignedTo)}`;
+        AND ${assignedSql(assignedTo)} AND ${ownedSql(ownedBy)}`;
       const order = orderSql(sorting, object.fields);
 
       const [{ total }] = await tx.$queryRaw<{ total: bigint }[]>(

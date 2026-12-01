@@ -9,6 +9,8 @@ import get from '../agent/tools/get_record';
 import history from '../agent/tools/get_record_history';
 import list from '../agent/tools/list_records';
 import filter from '../agent/tools/filter_records';
+import count from '../agent/tools/count_records';
+import countBy from '../agent/tools/count_by_field';
 import link from '../agent/tools/link_record';
 import unlink from '../agent/tools/unlink_record';
 import linked from '../agent/tools/list_linked_records';
@@ -175,6 +177,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('CRM tool integration', () => {
       ctx,
     );
     expect(found.results.map((record: { id: string }) => record.id)).toEqual([contact.id]);
+
+    // A link field filters by the records it links to, and can be counted by them.
+    const byCompany = await filter.execute!(
+      {
+        object: 'contact',
+        filter_groups: [{ filters: [{ field_path: 'companies', operator: 'IN', values: [company.id] }] }],
+      },
+      ctx,
+    );
+    expect(byCompany.results.map((record: { id: string }) => record.id)).toEqual([contact.id]);
+    expect(
+      await count.execute!(
+        {
+          object: 'contact',
+          filter_groups: [{ filters: [{ field_path: 'companies', operator: 'IN', values: [company.id] }] }],
+        },
+        ctx,
+      ),
+    ).toEqual({ object: 'contact', count: 1 });
+    const perCompany = await countBy.execute!(
+      { object: 'contact', field: 'companies', filter_groups: [] },
+      ctx,
+    );
+    expect(perCompany.results).toEqual(
+      expect.arrayContaining([{ value: company.id, label: 'Analytical Engines', count: 1 }]),
+    );
     expect((await history.execute!({ object: 'contact', id: contact.id }, ctx)).results).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ action: 'CREATE', actor_type: 'AGENT' }),
@@ -353,6 +381,24 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('CRM tool integration', () => {
     expect(mine.results.map((r: { id: string }) => r.id)).toContain(task.id);
     const byId = await filter.execute!({ object: 'task', filter_groups: [], assigned_to: userId }, ctx);
     expect(byId.results.map((r: { id: string }) => r.id)).toContain(task.id);
+
+    // "How many tasks are assigned to me?" is a count, not a page of rows.
+    const howMany = await count.execute!({ object: 'task', filter_groups: [], assigned_to: 'me' }, ctx);
+    expect(howMany).toEqual({ object: 'task', count: mine.metadata.total_elements });
+    expect(howMany.count).toBeGreaterThanOrEqual(1);
+    const perStatus = await countBy.execute!(
+      { object: 'task', field: 'status', filter_groups: [], assigned_to: 'me' },
+      ctx,
+    );
+    expect(
+      perStatus.results.reduce((sum: number, entry: { count: number }) => sum + entry.count, 0),
+    ).toBe(howMany.count);
+    // The tasks this person owns (they created them), counted, and the same through the filter.
+    const owned = await count.execute!({ object: 'task', filter_groups: [], owned_by: 'me' }, ctx);
+    expect(owned.count).toBeGreaterThanOrEqual(1);
+    expect((await filter.execute!({ object: 'task', filter_groups: [], owned_by: 'me' }, ctx)).metadata.total_elements).toBe(owned.count);
+    // What cannot be counted by comes back as an error, not a count.
+    expect(await countBy.execute!({ object: 'task', field: 'missing', filter_groups: [] }, ctx)).toHaveProperty('zuko_error');
 
     // Assignment changes who can edit, not the status.
     await assign.execute!({ object: 'task', id: task.id, user_id: userId, role: 'REVIEWER' }, ctx);

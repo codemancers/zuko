@@ -1,0 +1,29 @@
+import { defineTool } from 'eve/tools';
+import * as z from 'zod';
+import { object, filterGroups, ownedBy } from '../lib/schemas';
+import { crmRequest, recordsPath, crmOutput } from '../lib/backend';
+
+export default defineTool({
+  description:
+    'Count records grouped by the values of one field, e.g. tasks per status, deals per stage, prospects per campaign. Returns each value with how many of the matching records have it (a null value is the records with none). Use it for "how many of each?" questions. Takes the same filters as filter_records.',
+  inputSchema: z.object({
+    object,
+    field: z
+      .string()
+      .describe('A filterable field, or a link field to group by the records it links to (each comes back with its name as `label`). See describe_object_type.'),
+    filter_groups: filterGroups,
+    assigned_to: z
+      .string()
+      .optional()
+      .describe('Only records this member is assigned to, in any role: "me" for yourself, or a user id from list_members.'),
+    owned_by: ownedBy,
+  }),
+  execute: (input, ctx) =>
+    crmRequest(ctx, 'POST', recordsPath(input.object) + '/facets', {
+      field: input.field,
+      filter_groups: input.filter_groups,
+      assigned_to: input.assigned_to,
+      owned_by: input.owned_by,
+    }),
+  toModelOutput: crmOutput,
+});
