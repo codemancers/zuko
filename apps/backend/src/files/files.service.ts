@@ -50,8 +50,9 @@ export class FilesService {
     return file;
   }
 
-  private audit(ctx: RequestContext, event: string, fileId: bigint, metadata: Record<string, unknown>) {
-    return this.prisma.auditEvent.create({
+  /** Written in the caller's tenant transaction: audit_event is under row-level security like every table. */
+  private audit(tx: TenantTransaction, ctx: RequestContext, event: string, fileId: bigint, metadata: Record<string, unknown>) {
+    return tx.auditEvent.create({
       data: { organizationId: ctx.organizationId, actorType: ctx.actorType, actorId: ctx.userId, event, targetType: 'file', targetId: fileId, metadata: metadata as object, requestId: ctx.requestId },
     });
   }
@@ -71,8 +72,8 @@ export class FilesService {
   private async insert(ctx: RequestContext, put: { key: string; size: number; sha256: string }, filename: string, declared: string) {
     if (put.size === 0) throw badRequest('EMPTY_FILE', 'The file is empty');
     const mediaType = await detectMediaType(await this.storage.get(put.key), declared);
-    const file = await this.prisma.withTenant({ organizationId: ctx.organizationId, actorId: ctx.userId }, (tx) =>
-      tx.storedFile.create({
+    const file = await this.prisma.withTenant({ organizationId: ctx.organizationId, actorId: ctx.userId }, async (tx) => {
+      const created = await tx.storedFile.create({
         data: {
           organizationId: ctx.organizationId,
           uploadedBy: ctx.userId,
@@ -82,9 +83,10 @@ export class FilesService {
           sha256: put.sha256,
           storageKey: put.key,
         },
-      }),
-    );
-    await this.audit(ctx, 'file.uploaded', file.id, { filename: file.filename, size: file.size, media_type: file.mediaType });
+      });
+      await this.audit(tx, ctx, 'file.uploaded', created.id, { filename: created.filename, size: created.size, media_type: created.mediaType });
+      return created;
+    });
     return describe(file);
   }
 
@@ -104,7 +106,7 @@ export class FilesService {
 
   /** Soft delete: the row is hidden at once; a cleanup job removes the bytes later. */
   async remove(ctx: RequestContext, id: string): Promise<void> {
-    const file = await this.prisma.withTenant({ organizationId: ctx.organizationId, actorId: ctx.userId }, async (tx) => {
+    await this.prisma.withTenant({ organizationId: ctx.organizationId, actorId: ctx.userId }, async (tx) => {
       // Lock first, so an attachment being written at this moment either commits before the count below or
       // waits for this delete and is then refused.
       const fileId = parseId(id);
@@ -115,9 +117,8 @@ export class FilesService {
       const attached = await this.attachments.attachmentCount(tx, ctx, row.id);
       if (attached > 0) throw conflict(`This file is attached to ${attached} record${attached === 1 ? '' : 's'}; detach it first`);
       await tx.storedFile.update({ where: { id: row.id }, data: { deletedAt: new Date() } });
-      return row;
+      await this.audit(tx, ctx, 'file.deleted', row.id, { filename: row.filename });
     });
-    await this.audit(ctx, 'file.deleted', file.id, { filename: file.filename });
   }
 }
 

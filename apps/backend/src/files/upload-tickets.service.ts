@@ -39,12 +39,13 @@ export class UploadTicketsService {
     const ticket = await this.prisma.withTenant({ organizationId: ctx.organizationId, actorId: ctx.userId }, async (tx) => {
       // Spent and lapsed links are of no use after an hour; clear them as new ones are made.
       await tx.uploadTicket.deleteMany({ where: { organizationId: ctx.organizationId, expiresAt: { lt: new Date(now - 3_600_000) } } });
-      return tx.uploadTicket.create({
+      const created = await tx.uploadTicket.create({
         data: { organizationId: ctx.organizationId, userId: ctx.userId, secretHash: hash(secret), actorType: ctx.actorType, expiresAt },
       });
-    });
-    await this.prisma.auditEvent.create({
-      data: { organizationId: ctx.organizationId, actorType: ctx.actorType, actorId: ctx.userId, event: 'file.upload_link.issued', targetType: 'upload_ticket', targetId: ticket.id, requestId: ctx.requestId },
+      await tx.auditEvent.create({
+        data: { organizationId: ctx.organizationId, actorType: ctx.actorType, actorId: ctx.userId, event: 'file.upload_link.issued', targetType: 'upload_ticket', targetId: created.id, requestId: ctx.requestId },
+      });
+      return created;
     });
     return {
       upload_url: `${BACKEND_URL}/api/v1/files/uploads/${ctx.organizationId}.${ticket.id}.${secret}`,
