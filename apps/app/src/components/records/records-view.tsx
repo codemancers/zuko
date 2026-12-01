@@ -111,9 +111,6 @@ const INCLUDES = ['associations', 'assignments'];
 
 const NO_PEOPLE: { members: Option[]; teams: Option[] } = { members: [], teams: [] };
 // The row being typed into when adding: it is not a record yet.
-const NEW_ROW_ID = 'new';
-const PIN_NEW_ROW = { top: [], bottom: [NEW_ROW_ID] };
-const PIN_NOTHING = { top: [], bottom: [] };
 const NO_COLUMN_FILTERS: ColumnFiltersState = [];
 const col = createColumnHelper<RecordRow>();
 
@@ -315,10 +312,7 @@ export function RecordsView({
 }) {
   const userId = useSession().data?.user.id;
   const client = useQueryClient();
-  const sheetElement = useRef<HTMLDivElement>(null);
-  const creatingWithTab = useRef(false);
   const editingWithTab = useRef(false);
-  const focusAfterCreate = useRef<{ id: string; next: boolean } | null>(null);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -383,10 +377,6 @@ export function RecordsView({
   const sortOrder = searchParams.get('order') === 'desc' ? 'desc' : 'asc';
   const openParam = searchParams.get('open');
   const creating = searchParams.get('new') === '1';
-  // A record is added as a row typed into the sheet, unless it needs more than its first field
-  // to be valid (another required field); then it is added in the form, in the drawer.
-  const needsForm = def ? def.fields.some((f, i) => i > 0 && f.required && !f.read_only) : false;
-  const addingRow = creating && def !== undefined && !needsForm;
   const addingField = canManage && searchParams.get('add_field') === '1';
   const editingField = canManage ? searchParams.get('edit_field') : null;
   const filterKey = searchParams.getAll('f').join('\n');
@@ -697,35 +687,6 @@ export function RecordsView({
     },
     [objectName, associations, client, object, query, maxRows, invalidateRecords],
   );
-  /** Saves the row typed into at the bottom: the first field's value makes the record. */
-  const createFromRow = useCallback(
-    async (text: string) => {
-      if (!def) return { error: 'Not loaded yet.' };
-      try {
-        const saved = await api<RecordRow>(`/api/v1/objects/${def.name}/records`, {
-          method: 'POST',
-          json: { properties: propertiesFromChanges(def.fields, { [def.fields[0].name]: text }) },
-        });
-        invalidateRecords();
-        if (creatingWithTab.current) {
-          focusAfterCreate.current = { id: saved.id, next: true };
-          creatingWithTab.current = false;
-        }
-        update({ new: null });
-        setHighlightedRowId(saved.id);
-        setReload((n) => n + 1);
-        return undefined;
-      } catch (error) {
-        if (creatingWithTab.current) {
-          focusAfterCreate.current = { id: NEW_ROW_ID, next: false };
-          creatingWithTab.current = false;
-        }
-        return { error: messageOf(error) };
-      }
-    },
-    [def, update, invalidateRecords],
-  );
-
   const columns = useMemo(() => {
     const fieldColumns = (fields ? columnsFor(fields) : []).map((field, index) =>
       col.accessor((row) => row.properties[field.name], {
@@ -759,42 +720,6 @@ export function RecordsView({
               ? valuesFilter
               : undefined,
         cell: ({ row }) => {
-          if (row.original.id === NEW_ROW_ID) {
-            // The row being added: type the first field and press Enter; the rest is filled in after.
-            return index === 0 ? (
-              <div
-                data-record-id={NEW_ROW_ID}
-                className="w-full"
-                onKeyDownCapture={(event) => {
-                  if (
-                    event.key !== 'Tab' ||
-                    event.shiftKey ||
-                    event.ctrlKey ||
-                    event.metaKey ||
-                    event.altKey ||
-                    event.nativeEvent.isComposing ||
-                    !(event.target instanceof HTMLInputElement)
-                  )
-                    return;
-                  event.preventDefault();
-                  creatingWithTab.current = true;
-                  event.target.blur();
-                }}
-              >
-                <SheetEditableTextCell
-                  {...{ autoFocus: true }}
-                  value=""
-                  placeholder={`New ${label}`}
-                  onCommit={createFromRow}
-                  onCancel={() => {
-                    if (creatingWithTab.current) focusAfterCreate.current = { id: '', next: false };
-                    creatingWithTab.current = false;
-                    update({ new: null });
-                  }}
-                />
-              </div>
-            ) : null;
-          }
           const raw = row.original.properties[field.name];
           const text = formatValue(field, raw);
           const editable = inPlace(field);
@@ -880,8 +805,7 @@ export function RecordsView({
           enableColumnFilter: !!linkField,
           filterFn:
             linkField && readyFacets.split('\n').includes(linkField.name) ? valuesFilter : undefined,
-          cell: ({ row }) =>
-            row.original.id === NEW_ROW_ID ? null : (
+          cell: ({ row }) => (
               <LinkCell
                 kind={kind}
                 linked={row.original.associations?.[kind.name] ?? []}
@@ -901,8 +825,7 @@ export function RecordsView({
           header: 'Assigned',
           size: 220,
           enableSorting: false,
-          cell: ({ row }) =>
-            row.original.id === NEW_ROW_ID ? null : (
+          cell: ({ row }) => (
               <AssigneesCell
                 assignments={row.original.assignments ?? []}
                 rowLabel={def ? recordLabel(def, row.original) : row.id}
@@ -923,8 +846,7 @@ export function RecordsView({
           header: column.header,
           size: 170,
           enableSorting: false,
-          cell: ({ row }) =>
-            row.original.id === NEW_ROW_ID ? null : (
+          cell: ({ row }) => (
               <PickCell
                 label={column.header}
                 value={row.original[column.key] ?? ''}
@@ -963,7 +885,6 @@ export function RecordsView({
     canManage,
     update,
     changeLink,
-    createFromRow,
     readyFacets,
     people,
   ]);
@@ -1002,59 +923,6 @@ export function RecordsView({
     },
   });
 
-  // The temporary creation row disappears after saving. Restore Tab's destination
-  // in the persisted row only once that row has actually reached the sheet.
-  useEffect(() => {
-    const pending = focusAfterCreate.current;
-    const root = sheetElement.current;
-    if (!pending || !root) return;
-    const row = root
-      .querySelector(`[data-record-id="${CSS.escape(pending.id)}"]`)
-      ?.closest('[role="row"]');
-    if (!row) {
-      if (recordsQuery.isFetching || addingRow) return;
-      focusAfterCreate.current = null;
-      root
-        .querySelector<HTMLButtonElement>(
-          '[role="row"] > [role="cell"]:first-child > button[aria-label^="Add "]',
-        )
-        ?.focus();
-      return;
-    }
-    const cells = Array.from(row.querySelectorAll<HTMLElement>(':scope > [role="cell"]'));
-    const destination = (pending.next ? cells.slice(1) : cells)
-      .flatMap((cell) =>
-        Array.from(
-          cell.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]',
-          ),
-        ),
-      )
-      .find((element) => element.tabIndex >= 0 && element.getClientRects().length > 0);
-    focusAfterCreate.current = null;
-    destination?.focus();
-  }, [rows, addingRow, recordsQuery.isFetching, cellStatus.statuses]);
-
-  // While a record is being added, its row is the last one in the sheet, pinned so it stays in view.
-  const tableRows = useMemo(
-    () =>
-      addingRow
-        ? [
-            ...rows,
-            {
-              id: NEW_ROW_ID,
-              object,
-              properties: {},
-              owner_id: null,
-              team_id: null,
-              created_at: '',
-              updated_at: '',
-            } satisfies RecordRow,
-          ]
-        : rows,
-    [addingRow, rows, object],
-  );
-
   // Sorting happens on the server, so the sheet only reports what was asked for.
   const sorting: SortingState = useMemo(
     () => (sort ? [{ id: sort.field, desc: sort.direction === 'desc' }] : []),
@@ -1062,7 +930,7 @@ export function RecordsView({
   );
   const sheet = useSheet({
     columns,
-    data: tableRows,
+    data: rows,
     getRowId: (row) => row.id,
     cellStatus,
     rowChanges,
@@ -1077,7 +945,6 @@ export function RecordsView({
       // rows. We show our blank slate instead, so it is told there are none then; the filters
       // themselves live in our state and in the URL, and changes to them still reach `columnFilters`.
       columnFilters: loaded?.rows && rows.length === 0 ? NO_COLUMN_FILTERS : columnFilters,
-      rowPinning: addingRow ? PIN_NEW_ROW : PIN_NOTHING,
     },
     onSortingChange: (updater: Updater<SortingState>) => {
       const next = typeof updater === 'function' ? updater(sorting) : updater;
@@ -1124,11 +991,11 @@ export function RecordsView({
   const editing = openRowId
     ? (rows.find((r) => r.id === openRowId) ?? (opened?.id === openRowId ? opened : undefined))
     : undefined;
-  const drawerOpen = (creating && needsForm) || editing !== undefined;
+  const drawerOpen = creating || editing !== undefined;
 
   // The form fills itself when the drawer shows a record (or the add form) it was not showing
   // before, however it got there: a click, or a link.
-  const formKey = editing ? `edit:${editing.id}` : creating && needsForm ? 'new' : null;
+  const formKey = editing ? `edit:${editing.id}` : creating ? 'new' : null;
   if (formKey !== formFor) {
     setFormFor(formKey);
     if (formKey !== null) {
@@ -1455,7 +1322,6 @@ export function RecordsView({
       )}
 
       <div
-        ref={sheetElement}
         aria-busy={loading}
         className="min-h-0 min-w-0 flex-1 border-t"
         onKeyDownCapture={(event) => {
@@ -1485,7 +1351,7 @@ export function RecordsView({
           instance={sheet}
           isLoading={!loaded?.rows && !loaded?.problem}
           emptyState={emptyState}
-          onAddRow={addingRow ? undefined : openCreate}
+          onAddRow={openCreate}
           labels={{
             addRow: `Add ${label}`,
             // A header that is not plain text is named by the column's id, so name it properly.

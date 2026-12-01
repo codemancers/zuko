@@ -14,7 +14,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - **Lists are sheets.** Always `@codemancers/sheets`, never a table or card list. One scrolling list like Google Sheets: no pagination (fetch every page, cap and say so). Sort and search run on the server.
 - **Edit in place.** Cells save a row at a time (`useRowChanges`) and show saving/saved/refused; every kind of field has an in-place cell. The drawer keeps the full record, its links and **Delete** (deleting lives only there).
-- **Adding a record adds a row** (the first field, pinned at the bottom). Only an object with another required field gets the drawer form.
+- **Adding a record opens the drawer form,** for every object. A new record lands last in the list, so a row typed into the sheet could be out of sight (and out of reach once the sheet loads a page at a time).
 - **Forms and details open in the right-hand drawer** (`ui/drawer`), never a centred dialog.
 - **The URL holds view state:** `?q`, `?sort`/`?order`, `?open`, `?new`, `?add_field`, `?edit_field`. Write it with `router.replace`, ignore invalid values, and restore everything from it on load.
 - **Fields are managed from the sheet:** the cog in a header opens that field's settings, the **+** column adds one. Key and type never change (shown disabled). Owners and admins only, from `can_manage_objects` on `/api/v1/me`; the server enforces it.

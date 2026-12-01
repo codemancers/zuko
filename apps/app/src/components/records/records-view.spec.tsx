@@ -666,69 +666,22 @@ describe('RecordsView', () => {
   });
 
   describe('adding', () => {
-    const addRow = async () => {
-      fireEvent.click((await screen.findAllByRole('button', { name: 'Add contact' }))[0]);
-      return screen.findByPlaceholderText('New contact');
-    };
-
-    it('adds a row to the sheet to type into, and saves it on Enter', async () => {
-      const backend = fakeBackend([grace()]);
+    it('opens the form in the drawer, whatever the object needs, and the new record joins the list', async () => {
+      const backend = fakeBackend([grace()]); // only its first field is required
       render(<RecordsView object="contact" />);
-      const input = await addRow();
-      expect(navigation.params.get('new')).toBe('1');
-      expect(screen.queryByRole('dialog')).toBeNull(); // no form: the row is the form
+      await waitFor(() => fireEvent.click(screen.getAllByRole('button', { name: 'Add contact' })[0]));
 
-      fireEvent.change(input, { target: { value: ' Linus ' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
+      const dialog = await screen.findByRole('dialog');
+      expect(navigation.params.get('new')).toBe('1');
+      fireEvent.change(within(dialog).getByLabelText(/First name/), { target: { value: ' Linus ' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
       expect(await screen.findByRole('button', { name: 'Linus' })).toBeTruthy();
-      await waitFor(() => expect(screen.queryByPlaceholderText('New contact')).toBeNull());
-      expect(navigation.params.has('new')).toBe(false);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       const post = backend.calls.find(
         (c) => c.init?.method === 'POST' && c.path.endsWith('/records'),
       );
-      expect(post?.init?.json).toEqual({ properties: { first_name: 'Linus' } });
-    });
-
-    it('lets the rest be filled in afterwards, in place', async () => {
-      const backend = fakeBackend([]);
-      render(<RecordsView object="contact" />);
-      const input = await addRow();
-      fireEvent.change(input, { target: { value: 'Linus' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
-      await screen.findByRole('button', { name: 'Linus' });
-
-      fireEvent.change(await screen.findByLabelText('Stage'), { target: { value: 'lead' } });
-      await waitFor(() =>
-        expect(backend.calls.find((c) => c.init?.method === 'PATCH')?.init?.json).toEqual({
-          properties: { stage: 'lead' },
-        }),
-      );
-    });
-
-    it('drops the row when Escape is pressed, and sends nothing', async () => {
-      const backend = fakeBackend([grace()]);
-      render(<RecordsView object="contact" />);
-      const input = await addRow();
-      fireEvent.keyDown(input, { key: 'Escape' });
-      await waitFor(() => expect(screen.queryByPlaceholderText('New contact')).toBeNull());
-      expect(navigation.params.has('new')).toBe(false);
-      expect(
-        backend.calls.some(
-          (c) => c.init?.method === 'POST' && c.path === '/api/v1/objects/contact/records',
-        ),
-      ).toBe(false);
-    });
-
-    it("shows the server's complaint on the row and keeps what was typed", async () => {
-      fakeBackend([ada()]);
-      render(<RecordsView object="contact" />);
-      const input = await addRow();
-      fireEvent.change(input, { target: { value: 'Nobody' } });
-      fireEvent.keyDown(input, { key: 'Enter' });
-      expect((await screen.findAllByText(/may not be 'Nobody'/)).length).toBeGreaterThan(0);
-      expect(screen.getAllByText('Nobody').length).toBeGreaterThan(0); // what was typed is kept, to fix and retry
-      expect(navigation.params.get('new')).toBe('1'); // and the row is still there
+      expect(post?.init?.json).toMatchObject({ properties: { first_name: 'Linus' } });
     });
 
     it('is added in the form when the object needs more than its first field', async () => {
@@ -2051,7 +2004,7 @@ describe('RecordsView', () => {
 
       fireEvent.click(screen.getAllByRole('button', { name: 'Add contact' })[0]);
       await waitFor(() => expect(navigation.params.get('new')).toBe('1'));
-      expect(await screen.findByPlaceholderText('New contact')).toBeTruthy();
+      expect(await screen.findByRole('dialog')).toBeTruthy();
     });
 
     it('restores search and sort from a link', async () => {
@@ -2083,14 +2036,6 @@ describe('RecordsView', () => {
           'Person 25',
         ),
       );
-    });
-
-    it('shows the new row to type into from a link', async () => {
-      navigation.reset('new=1');
-      fakeBackend(people(3));
-      render(<RecordsView object="contact" />);
-      expect(await screen.findByPlaceholderText('New contact')).toBeTruthy();
-      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('opens the add form from a link when the object needs one', async () => {
