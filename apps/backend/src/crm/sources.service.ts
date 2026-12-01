@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import * as z from 'zod';
 import { Prisma } from '../generated/prisma/client';
 import type { TenantTransaction } from '../prisma/prisma.service';
@@ -127,6 +127,8 @@ type Rows = { recordId: bigint; externalId: string | null; secondaryExternalId: 
 
 @Injectable()
 export class SourcesService {
+  private readonly logger = new Logger(SourcesService.name);
+
   constructor(
     private readonly records: RecordsService,
     private readonly associations: AssociationsService,
@@ -381,8 +383,20 @@ export class SourcesService {
       return { ...base, target_record_id: String(targetId), outcome: existed ? 'reused' : 'created' };
     } catch (error) {
       if (error instanceof CrmError) return { ...base, target_record_id: null, outcome: 'error', message: error.message };
-      throw error;
+      // The record is already saved; say that this link was not, and let a resend finish it.
+      return { ...base, target_record_id: null, outcome: 'error', message: this.unexpected(error).message };
     }
+  }
+
+  /**
+   * An error nobody planned for (the database refused a value, say). It is reported on the item and the
+   * batch carries on. Only what kind of error it was is logged: its message can quote the payload.
+   */
+  private unexpected(error: unknown) {
+    const kind = error instanceof Error ? error.constructor.name : typeof error;
+    const code = (error as { code?: unknown } | null)?.code;
+    this.logger.error(`An imported item was not saved (${kind}${typeof code === 'string' ? ` ${code}` : ''})`);
+    return { code: 'IMPORT_FAILED', message: 'This item could not be saved. The others in the batch are not affected; send it again once the cause is fixed.' };
   }
 
   /** One item: a conflict or an error is reported on the item, so one bad item never fails the batch. */
@@ -402,7 +416,7 @@ export class SourcesService {
       if (error instanceof CrmError) {
         return { ...empty, outcome: 'error', error: { code: error.code, message: error.message } };
       }
-      throw error;
+      return { ...empty, outcome: 'error', error: this.unexpected(error) };
     }
   }
 
@@ -430,7 +444,7 @@ export class SourcesService {
       throw new CrmError(409, 'SOURCE_IDENTITY_CONFLICT', result.conflict!.message, []);
     }
     if (result.outcome === 'error') {
-      throw new CrmError(400, result.error!.code, result.error!.message);
+      throw new CrmError(result.error!.code === 'IMPORT_FAILED' ? 500 : 400, result.error!.code, result.error!.message);
     }
     const record = await this.records.get(ctx, objectName, result.record_id!);
     return { ...record, source_result: { outcome: result.outcome, enrichment: result.enrichment, links: result.links } };

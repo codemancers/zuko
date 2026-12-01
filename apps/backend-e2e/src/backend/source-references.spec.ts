@@ -210,6 +210,25 @@ describe('source references', () => {
     expect((await send(owner, 'prospect', [prospect('c-rs', {}, {}, { restrictions: { phone: true } })])).results[0].error.code).toBe('VALIDATION_FAILED');
   });
 
+  it('reports an item the database refuses, and still answers for every other item', async () => {
+    // Postgres cannot store \u0000 in JSON, which no check of ours catches: an error nobody planned for.
+    const before = await count('object_record', `"organization_id" = ${org}`);
+    const reply = await send(owner, 'prospect', [
+      prospect('c-ok-1', { first_name: 'Fine 1' }),
+      prospect('c-bad', { first_name: 'Bad' }, { payload: { id: 'c-bad', note: 'a\u0000b' } }),
+      prospect('c-ok-2', { first_name: 'Fine 2' }),
+    ]);
+    expect(reply.results.map((r) => r.outcome)).toEqual(['created', 'error', 'created']);
+    expect(reply.results[1]).toMatchObject({ index: 1, record_id: null, error: { code: 'IMPORT_FAILED' } });
+    expect(reply.summary).toMatchObject({ created: 2, error: 1 });
+    // The failed item left nothing behind, and the message does not echo what was sent.
+    expect(await count('object_record', `"organization_id" = ${org}`)).toBe(before + 2);
+    expect((await sources(owner, { sources: [{ provider: 'apollo', subject: 'PERSON', id: 'c-bad' }] })).unmatched).toHaveLength(1);
+    expect(JSON.stringify(reply.results[1])).not.toContain('payload');
+    // Sent again alone, it fails the same way, as an error response and not a crash.
+    expect((await owner.post(rec('prospect'), prospect('c-bad', { first_name: 'Bad' }, { payload: { note: 'a\u0000b' } }))).status).toBe(500);
+  });
+
   it('refuses a source about the wrong kind of thing', async () => {
     const wrong = await send(owner, 'prospect', [{ properties: { first_name: 'X' }, source: apollo('CAMPAIGN', 'seq-x') }]);
     expect(wrong.results[0]).toMatchObject({ outcome: 'error', error: { code: 'SOURCE_SUBJECT_MISMATCH' } });
