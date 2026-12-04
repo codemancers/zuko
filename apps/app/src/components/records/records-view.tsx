@@ -1373,6 +1373,9 @@ export function RecordsView({
       >
         <VirtualSheet
           instance={sheet}
+          enableColumnOrdering
+          enableColumnHiding
+          enableColumnPinning
           hasMore={canLoadMore}
           resetKey={query}
           loadingMore={isFetchingNextPage}
@@ -1387,6 +1390,10 @@ export function RecordsView({
             filterText: (id) => `${fieldLabels[id] ?? id} contains`,
             sort: (id) => `Sort ${fieldLabels[id] ?? id}`,
             resize: (id) => `Resize ${fieldLabels[id] ?? id}`,
+            move: (id) => `Move ${fieldLabels[id] ?? id}`,
+            columnMenu: (id) => `${fieldLabels[id] ?? id} options`,
+            moved: (id, position, total) =>
+              `${fieldLabels[id] ?? id} moved to position ${position} of ${total}`,
           }}
           openRowId={openRowId}
           highlightedRowId={highlightedRowId}
