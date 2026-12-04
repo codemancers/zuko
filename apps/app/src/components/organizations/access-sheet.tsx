@@ -3,9 +3,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { objectListQuery, type ObjectSummary } from '@/lib/queries';
 import { useMemo, useState } from 'react';
-import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
+import { createColumnHelper } from '@tanstack/react-table';
 import { AlertCircle, RotateCcw } from 'lucide-react';
-import { useCellStatus, useRowChanges, useSheet } from '@codemancers/sheets';
+import { useCellStatus, useRowChanges, useSheet, type SheetFeatures, type SheetColumnDef } from '@codemancers/sheets';
 import { Sheet, SheetActionsCell, SheetTextCell } from '@codemancers/sheets/ui';
 import { PickCell } from '@/components/records/pick-cell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -31,7 +31,7 @@ const FIXED_ROLES = ['owner', 'admin'];
 const NO_OBJECTS: ObjectSummary[] = [];
 const ALL_OBJECTS = 'all';
 
-const col = createColumnHelper<Row>();
+const col = createColumnHelper<SheetFeatures, Row>();
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -140,7 +140,7 @@ export function AccessSheet() {
                   options={SCOPES}
                 />
               ),
-            }) as ColumnDef<Row, unknown>,
+            }) as SheetColumnDef<Row>,
         ),
       ),
       col.display({
@@ -158,7 +158,7 @@ export function AccessSheet() {
             </SheetTextCell>
           );
         },
-      }) as ColumnDef<Row, unknown>,
+      }) as SheetColumnDef<Row>,
       col.display({
         id: 'actions',
         header: 'Actions',
@@ -177,14 +177,14 @@ export function AccessSheet() {
               </Button>
             </SheetActionsCell>
           ) : null,
-      }) as ColumnDef<Row, unknown>,
+      }) as SheetColumnDef<Row>,
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [roles, access],
   );
 
   const sheet = useSheet({
-    columns: columns as ColumnDef<Row, unknown>[],
+    columns: columns as SheetColumnDef<Row>[],
     data: rows,
     getRowId: (row) => row.id,
     cellStatus,

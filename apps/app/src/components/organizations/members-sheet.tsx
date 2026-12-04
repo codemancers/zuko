@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createColumnHelper } from '@tanstack/react-table';
 import { Link2, Trash2, X } from 'lucide-react';
-import { useCellStatus, useRowChanges, useSheet, useSheetCellEditing } from '@codemancers/sheets';
+import { useCellStatus, useRowChanges, useSheet, useSheetCellEditing, type SheetFeatures } from '@codemancers/sheets';
 import {
   Sheet,
   SheetActionsCell,
@@ -32,7 +32,7 @@ const newRowPinned = { top: [], bottom: [NEW_ROW] };
 const noPinnedRows = { top: [], bottom: [] };
 const ROLES = ['member', 'admin', 'owner'];
 
-const col = createColumnHelper<Row>();
+const col = createColumnHelper<SheetFeatures, Row>();
 
 // Refetches the active organization, which carries the member and invitation lists.
 const refresh = () => authClient.$store.notify('$activeOrgSignal');
@@ -154,7 +154,7 @@ export function MembersSheet({
       if (error) setActionError(error.message ?? 'That did not work. Try again.');
     }
 
-    return [
+    return col.columns([
       col.accessor('name', {
         header: 'Name',
         size: 240,
@@ -285,7 +285,7 @@ export function MembersSheet({
           );
         },
       }),
-    ];
+    ]);
   }, [org.id, org.name, myUserId, isOwner, canUpdate, canDelete, canInvite, copied]);
 
   const sheet = useSheet({

@@ -3,7 +3,7 @@
 import { useCallback, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { useSheet } from '@codemancers/sheets';
+import { useSheet, type SheetFeatures } from '@codemancers/sheets';
 import { Sheet, SheetPrimaryCell, SheetTextCell } from '@codemancers/sheets/ui';
 import { createColumnHelper } from '@tanstack/react-table';
 import { AlertCircle } from 'lucide-react';
@@ -19,7 +19,7 @@ interface Row {
   account: string | null;
 }
 
-const col = createColumnHelper<Row>();
+const col = createColumnHelper<SheetFeatures, Row>();
 
 /** The services Zuko can connect to. Each opens its own drawer; add a row here and a drawer for the next one. */
 const INTEGRATIONS = [
@@ -57,7 +57,8 @@ export function IntegrationsSheet() {
   );
 
   const columns = useMemo(
-    () => [
+    () =>
+      col.columns([
       col.accessor('name', {
         header: 'Integration',
         size: 220,
@@ -96,7 +97,7 @@ export function IntegrationsSheet() {
         enableSorting: false,
         cell: ({ row }) => <SheetTextCell>{row.original.account ?? ''}</SheetTextCell>,
       }),
-    ],
+    ]),
     [setOpen],
   );
 

@@ -190,7 +190,7 @@ export function VirtualSheet<TData extends RowData>({
             <SheetLoading columnCount={leafColumns.length} rowHeight={rowHeight} />
           ) : rows.length === 0 ? (
             <SheetEmpty>
-              {table.getState().columnFilters.length > 0 ? (
+              {table.state.columnFilters.length > 0 ? (
                 <>
                   {text.noMatches}{' '}
                   <button

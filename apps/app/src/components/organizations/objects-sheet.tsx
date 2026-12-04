@@ -6,7 +6,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createColumnHelper } from '@tanstack/react-table';
 import { AlertCircle, Plus } from 'lucide-react';
-import { useSheet } from '@codemancers/sheets';
+import { useSheet, type SheetFeatures } from '@codemancers/sheets';
 import { Sheet, SheetPrimaryCell, SheetTextCell } from '@codemancers/sheets/ui';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -44,7 +44,7 @@ type Link = {
 
 const NO_LINKS: Link[] = [];
 
-const col = createColumnHelper<ObjectRow & { links: string[] }>();
+const col = createColumnHelper<SheetFeatures, ObjectRow & { links: string[] }>();
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong';
 
@@ -244,7 +244,8 @@ export function ObjectsSheet() {
   );
 
   const columns = useMemo(
-    () => [
+    () =>
+      col.columns([
       col.accessor('label', {
         header: 'Object',
         size: 260,
@@ -289,7 +290,7 @@ export function ObjectsSheet() {
         enableSorting: false,
         cell: ({ row }) => <SheetTextCell>{row.original.links.join(', ')}</SheetTextCell>,
       }),
-    ],
+    ]),
     [],
   );
 

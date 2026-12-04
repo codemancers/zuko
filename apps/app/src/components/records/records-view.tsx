@@ -12,9 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   createColumnHelper,
-  type ColumnDef,
   type ColumnFiltersState,
-  type Table,
   type SortingState,
   type Updater,
 } from '@tanstack/react-table';
@@ -35,6 +33,8 @@ import {
   useRowDrawer,
   useSheet,
   useSheetCellEditing,
+  type SheetColumnDef,
+  type SheetFeatures,
 } from '@codemancers/sheets';
 import {
   SheetEditableTextCell,
@@ -117,7 +117,7 @@ const INCLUDES = ['associations', 'assignments'];
 const NO_PEOPLE: { members: Option[]; teams: Option[] } = { members: [], teams: [] };
 // The row being typed into when adding: it is not a record yet.
 const NO_COLUMN_FILTERS: ColumnFiltersState = [];
-const col = createColumnHelper<RecordRow>();
+const col = createColumnHelper<SheetFeatures, RecordRow>();
 
 type Definition = { object: string; def?: ObjectDef; problem?: string };
 type Loaded = { query: string; rows?: RecordRow[]; total?: number; problem?: string };
@@ -303,7 +303,7 @@ async function fetchPage(
  * a URL restores them.
  */
 type FacetMeta = { headerFacets: Record<string, Map<unknown, number>> };
-const getHeaderFacets = (table: Table<RecordRow>, columnId: string) => () =>
+const getHeaderFacets = (table: { options: { meta?: unknown } }, columnId: string) => () =>
   (table.options.meta as FacetMeta).headerFacets[columnId] ?? new Map<unknown, number>();
 
 export function RecordsView({
@@ -815,7 +815,7 @@ export function RecordsView({
           );
         },
       }),
-    ) as ColumnDef<RecordRow, unknown>[];
+    ) as SheetColumnDef<RecordRow>[];
     // One column per kind of record this one can be linked to, showing who it is linked to.
     const linkColumns = (associations ?? []).map((kind) => {
       // The side holding the link field can be filtered by which records it reaches; its column
@@ -842,7 +842,7 @@ export function RecordsView({
                 onChange={(record, action) => changeLink(row.id, kind.name, record, action)}
               />
             ),
-        }) as ColumnDef<RecordRow, unknown>
+        }) as SheetColumnDef<RecordRow>
       );
     });
     fieldColumns.push(...linkColumns);
@@ -861,7 +861,7 @@ export function RecordsView({
                 onOpen={() => openRow(row.id)}
               />
             ),
-        }) as ColumnDef<RecordRow, unknown>,
+        }) as SheetColumnDef<RecordRow>,
       );
     }
     // Whose each record is, and which team's: they decide who can see and change it.
@@ -882,7 +882,7 @@ export function RecordsView({
                 options={column.options}
               />
             ),
-        }) as ColumnDef<RecordRow, unknown>,
+        }) as SheetColumnDef<RecordRow>,
     );
     fieldColumns.push(...ownership);
     if (!canManage || !fields) return fieldColumns;
@@ -903,7 +903,7 @@ export function RecordsView({
         </button>
       ),
       cell: () => null,
-    }) as ColumnDef<RecordRow, unknown>;
+    }) as SheetColumnDef<RecordRow>;
     return [...fieldColumns, addField];
   }, [
     def,
@@ -961,7 +961,7 @@ export function RecordsView({
     manualSorting: true,
     manualFiltering: true,
     meta: { headerFacets },
-    getFacetedUniqueValues: getHeaderFacets,
+    facetedUniqueValues: getHeaderFacets,
     onColumnFiltersChange: setColumnFilters,
     state: {
       sorting,

@@ -1,9 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useSheet } from '@codemancers/sheets';
+import { useSheet, type SheetFeatures, type SheetColumnDef } from '@codemancers/sheets';
 import { Sheet, SheetActionsCell, SheetTextCell } from '@codemancers/sheets/ui';
-import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
+import { createColumnHelper } from '@tanstack/react-table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, PlugZap } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -20,7 +20,7 @@ export type Connection = {
 };
 
 const NO_CONNECTIONS: Connection[] = [];
-const col = createColumnHelper<Connection>();
+const col = createColumnHelper<SheetFeatures, Connection>();
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -56,7 +56,7 @@ export function Connections({ mcpUrl }: { mcpUrl: string }) {
   const error = disconnectError?.message ?? connectionsQuery.error?.message;
   const busy = disconnecting ? disconnectId : null;
 
-  const columns = useMemo<ColumnDef<Connection, unknown>[]>(
+  const columns = useMemo<SheetColumnDef<Connection>[]>(
     () => [
       col.display({
         id: 'application',
@@ -100,7 +100,7 @@ export function Connections({ mcpUrl }: { mcpUrl: string }) {
         size: 160,
         enableSorting: false,
         cell: ({ row }) => <SheetTextCell>{formatDate(row.original.connected_at)}</SheetTextCell>,
-      }) as ColumnDef<Connection, unknown>,
+      }) as SheetColumnDef<Connection>,
       col.display({
         id: 'actions',
         header: 'Actions',
