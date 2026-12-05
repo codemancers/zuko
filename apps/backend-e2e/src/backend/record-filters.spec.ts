@@ -9,6 +9,7 @@ import { User, cleanup, verifyEmails, type Reply } from '../support/crm-client';
 const run = Date.now().toString(36);
 const suffix = `-${run}@recordfilters.test`;
 const slugs = [`recfilters-acme-${run}`];
+let orgId = '';
 const owner = new User('owner', `owner${suffix}`);
 const alice = new User('alice', `alice${suffix}`);
 const API = '/api/v1';
@@ -49,6 +50,7 @@ beforeAll(async () => {
   for (const user of [owner, alice]) ok(await user.signUp());
   await verifyEmails(suffix);
   const org = ok(await owner.post('/auth/organization/create', { name: 'Acme', slug: slugs[0] })).id;
+  orgId = org;
   const invite = ok(
     await owner.post('/auth/organization/invite-member', {
       email: alice.email,
@@ -143,17 +145,18 @@ describe('who a record is assigned to', () => {
 describe('who made or last changed a record', () => {
   let mine: string;
   let hers: string;
+  let made: Awaited<ReturnType<typeof create>>;
 
   beforeAll(async () => {
     mine = (await create(owner, { first_name: 'Mine' })).id;
-    const made = await create(alice, { first_name: 'Hers' });
+    made = await create(alice, { first_name: 'Hers' });
     hers = made.id;
-    expect(made.created_by).toBe(alice.id);
-    expect(made.updated_by).toBe(alice.id);
     ok(await owner.patch(`${REC}/${hers}`, { properties: { last_name: 'Changed' } }));
   });
 
   it('shows who made it and who last changed it', async () => {
+    expect(made.created_by).toBe(alice.id);
+    expect(made.updated_by).toBe(alice.id);
     const record = ok(await owner.get(`${REC}/${hers}`));
     expect(record.created_by).toBe(alice.id);
     expect(record.updated_by).toBe(owner.id);
@@ -255,5 +258,48 @@ describe('a file field', () => {
   it('refuses what does not fit a file', async () => {
     expect(await refused(owner, { field_path: 'contract', operator: 'EQUALS', value: '1' })).toBe(400);
     expect(await refused(owner, { field_path: 'contract', operator: 'IN', values: ['1'] })).toBe(400);
+  });
+});
+
+describe('whose a record is, and its team', () => {
+  let team = '';
+  let mine: string; // owned by the owner, in the team
+  let hers: string; // owned by alice, no team
+  const by = (field_path: string, values: unknown[]) => ({ field_path, operator: 'IN', values });
+
+  beforeAll(async () => {
+    team = ok(await owner.post('/auth/organization/create-team', { name: 'Sales', organizationId: orgId })).id;
+    mine = (await create(owner, { first_name: 'Mine' })).id;
+    hers = (await create(alice, { first_name: 'Hers' })).id;
+    ok(await owner.patch(`${REC}/${mine}`, { team_id: team }));
+  });
+
+  it('finds records by owner, one or several', async () => {
+    const hersOnly = await where(owner, [by('owner_id', [alice.id])]);
+    expect(hersOnly).toContain(hers);
+    expect(hersOnly).not.toContain(mine);
+    expect(await where(owner, [by('owner_id', [owner.id])])).toContain(mine);
+    expect(await where(owner, [by('owner_id', [owner.id, alice.id])])).toEqual(
+      expect.arrayContaining([mine, hers]),
+    );
+  });
+
+  it('finds records by team, and those with none', async () => {
+    expect(await where(owner, [by('team_id', [team])])).toEqual([mine]);
+    const none = await where(owner, [by('team_id', [null])]);
+    expect(none).toContain(hers);
+    expect(none).not.toContain(mine);
+  });
+
+  it('only finds what the caller may see', async () => {
+    // Alice sees her own record, never the owner's, whoever she asks for.
+    const seen = await where(alice, [by('owner_id', [owner.id, alice.id])]);
+    expect(seen).toContain(hers);
+    expect(seen).not.toContain(mine);
+    expect(await where(alice, [by('team_id', [team])])).toEqual([]);
+  });
+
+  it('refuses what is not an id', async () => {
+    expect(await refused(owner, by('owner_id', ['nope']))).toBe(400);
   });
 });
