@@ -932,7 +932,10 @@ export function RecordsView({
             <AssigneesCell
               assignments={row.original.assignments ?? []}
               rowLabel={def ? recordLabel(def, row.original) : row.id}
-              onOpen={() => openRow(row.id)}
+              object={def.name}
+              recordId={row.id}
+              members={people.members}
+              onChanged={invalidateRecords}
             />
           ),
         }) as SheetColumnDef<RecordRow>,
@@ -1039,6 +1042,7 @@ export function RecordsView({
     changeLink,
     readyFacets,
     people,
+    invalidateRecords,
     userId,
     filterFields,
     router,

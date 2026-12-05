@@ -80,11 +80,11 @@ describe('the Assigned column', () => {
     expect(screen.getByTitle('Collaborator')).toBeTruthy();
   });
 
-  it('shows a dash for a record nobody is assigned to', async () => {
+  it('shows only the + for a record nobody is assigned to', async () => {
     backend('task', 'Task', [row('task', [])]);
     render(<RecordsView object="task" />);
     const cell = await screen.findByRole('button', { name: 'Assigned to Prepare the brief' });
-    expect(cell.textContent).toBe('—');
+    expect(cell.textContent).toBe('');
   });
 
   it('does the same for objects other than tasks', async () => {
