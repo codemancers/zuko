@@ -1,7 +1,13 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChoiceFilterControl } from './choice-filter';
 import { PeopleFilterControl } from './people-filter';
-import { DateFilterControl, NumberFilterControl } from './range-filter';
+import {
+  DateFilterControl,
+  FileFilterControl,
+  NumberFilterControl,
+  TextFilterControl,
+} from './range-filter';
 
 afterEach(cleanup);
 
@@ -134,5 +140,69 @@ describe('people filter', () => {
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
     fireEvent.change(screen.getByLabelText('Search Owner'), { target: { value: 'zzz' } });
     expect(screen.getByText('No match')).toBeTruthy();
+  });
+});
+
+describe('file filter', () => {
+  it('asks for a file or none, and closes', () => {
+    const { column: col, set } = column();
+    const close = vi.fn<() => void>();
+    render(<FileFilterControl column={col} label="Contract" close={close} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Has a file' }));
+    expect(set).toHaveBeenLastCalledWith({ empty: 'notnull' });
+    fireEvent.click(screen.getByRole('button', { name: 'No file' }));
+    expect(set).toHaveBeenLastCalledWith({ empty: 'null' });
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('text filter', () => {
+  it('filters as it is typed, and offers empty', () => {
+    const { column: col, set } = column();
+    render(<TextFilterControl column={col} label="Name" close={noop} />);
+    fireEvent.change(screen.getByLabelText('Name contains'), { target: { value: 'ad' } });
+    expect(set).toHaveBeenLastCalledWith('ad');
+    fireEvent.click(screen.getByRole('button', { name: 'Is empty' }));
+    expect(set).toHaveBeenLastCalledWith({ empty: 'null' });
+  });
+
+  it('shows an empty box while the filter is empty-or-not', () => {
+    const { column: col } = column({ empty: 'null' });
+    render(<TextFilterControl column={col} label="Name" close={noop} />);
+    expect((screen.getByLabelText('Name contains') as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('choice filter', () => {
+  const counts = new Map<unknown, number>([
+    ['won', 3],
+    ['lost', 1],
+    [null, 2],
+  ]);
+
+  it('lists the choices with counts, blank last by name, and ticks them at once', () => {
+    const set = vi.fn<(value: unknown) => void>();
+    const col = { getFilterValue: () => undefined, setFilterValue: set, getFacetedUniqueValues: () => counts };
+    render(<ChoiceFilterControl column={col} label="Stage" close={noop} colors={{ won: 'green' }} />);
+    expect(screen.getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual([
+      '(Blank)2',
+      'lost1',
+      'won3',
+    ]);
+    fireEvent.click(screen.getByLabelText(/won/));
+    expect(set).toHaveBeenLastCalledWith(['won']);
+    fireEvent.click(screen.getByLabelText(/Blank/));
+    expect(set).toHaveBeenLastCalledWith([null]);
+  });
+
+  it('keeps a ticked choice listed with none when the other filters hide it', () => {
+    const col = {
+      getFilterValue: () => ['ghost'],
+      setFilterValue: vi.fn<(value: unknown) => void>(),
+      getFacetedUniqueValues: () => new Map<unknown, number>(),
+    };
+    render(<ChoiceFilterControl column={col} label="Stage" close={noop} colors={undefined} />);
+    expect(screen.getByLabelText(/ghost/)).toBeTruthy();
+    expect((screen.getByLabelText(/ghost/) as HTMLInputElement).checked).toBe(true);
   });
 });

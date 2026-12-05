@@ -601,7 +601,11 @@ export const FILTER_OPS: Record<FieldType, { op: FilterOp; label: string }[]> = 
   USER: [multi, { op: 'EQUALS', label: 'is' }, { op: 'NOT_EQUALS', label: 'is not' }, ...empties],
   // A link is asked which records it reaches, never about text or numbers.
   LINK: [multi, ...empties],
-  FILE: [],
+  // A file is asked whether there is one.
+  FILE: [
+    { op: 'IS_NOT_NULL', label: 'has a file' },
+    { op: 'IS_NULL', label: 'has no file' },
+  ],
 };
 
 export const needsValue = (op: FilterOp) => op !== 'IS_NULL' && op !== 'IS_NOT_NULL';
@@ -634,7 +638,12 @@ export function parseFilters(raw: string[], fields: FieldDef[]): ColumnFilter[] 
     }
     const def = fields.find((f) => f.name === field);
     // A link has no `filterable` flag: only the side holding the field (it names its link) can be asked.
-    const filterable = def?.type === 'LINK' ? !!def.config.link && !def.sensitive : def?.filterable;
+    const filterable =
+      def?.type === 'LINK'
+        ? !!def.config.link && !def.sensitive
+        : def?.type === 'FILE' || (def?.type === 'USER' && def.config.many)
+          ? !def.sensitive
+          : def?.filterable;
     const allowed = def && filterable ? FILTER_OPS[def.type]?.find((o) => o.op === op) : undefined;
     if (!def || !allowed) continue;
     if (allowed.op === 'IN') {

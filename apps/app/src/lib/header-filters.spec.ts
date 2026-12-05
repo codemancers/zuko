@@ -33,10 +33,13 @@ describe('sheet header filters', () => {
     expect(headerFilterKind(fields[1])).toBe('number');
     expect(headerFilterKind(field('due', 'TIMESTAMP'))).toBe('date');
     expect(headerFilterKind(fields[2])).toBe('values');
+    // A list of members and a file need no switch: the server answers for both.
+    expect(headerFilterKind(field('users', 'USER', { filterable: false, config: { many: true } }))).toBe('values');
+    expect(headerFilterKind(field('contract', 'FILE', { filterable: false }))).toBe('file');
     for (const unsupported of [
       field('private', 'TEXT', { sensitive: true }),
       field('link', 'LINK'),
-      field('users', 'USER', { config: { many: true } }),
+      field('private_file', 'FILE', { sensitive: true }),
       field('disabled', 'TEXT', { filterable: false }),
     ])
       expect(headerFilterKind(unsupported)).toBeUndefined();
@@ -174,5 +177,25 @@ describe('filtering by a link column', () => {
       mergeHeaderFilters(fields, previous, [{ id: 'assignees', value: ['5'] }], filters, {}, []),
     ).toEqual([{ field: 'assignee', op: 'IN', value: '["5"]' }]);
     expect(mergeHeaderFilters(fields, previous, [], filters, {}, [])).toEqual([]);
+  });
+
+  it('holds a file as has-a-file or has-none, and text as contains or empty', () => {
+    const withFile = [...fields, field('contract', 'FILE', { filterable: false })];
+    const filters: ColumnFilter[] = [{ field: 'contract', op: 'IS_NOT_NULL', value: '' }];
+    const previous = toHeaderFilters(withFile, filters, []);
+    expect(previous).toEqual([{ id: 'contract', value: { empty: 'notnull' } }]);
+    expect(
+      mergeHeaderFilters(withFile, previous, [{ id: 'contract', value: { empty: 'null' } }], filters, {}, []),
+    ).toEqual([{ field: 'contract', op: 'IS_NULL', value: '' }]);
+
+    const empty: ColumnFilter[] = [{ field: 'name', op: 'IS_NULL', value: '' }];
+    expect(toHeaderFilters(fields, empty, [])).toEqual([{ id: 'name', value: { empty: 'null' } }]);
+    expect(
+      mergeHeaderFilters(fields, [], [{ id: 'name', value: { empty: 'notnull' } }], [], {}, []),
+    ).toEqual([{ field: 'name', op: 'IS_NOT_NULL', value: '' }]);
+    // Words win over empty: typing replaces it.
+    expect(
+      mergeHeaderFilters(fields, toHeaderFilters(fields, empty, []), [{ id: 'name', value: 'ada' }], empty, {}, []),
+    ).toEqual([{ field: 'name', op: 'CONTAINS', value: 'ada' }]);
   });
 });

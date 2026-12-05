@@ -208,3 +208,39 @@ describe('on who a record is assigned to, and who made it', () => {
     expect(sqlOf({ field_path: 'updated_by', operator: 'IS_NULL' }).sql).toContain('"updated_by" IS NULL');
   });
 });
+
+describe('on a list of members, and on a file', () => {
+  // Neither needs searching switched on: the server can always answer for them.
+  const held = [
+    field({ name: 'team', type: 'USER', filterable: false, config: { many: true } }),
+    field({ name: 'contract', type: 'FILE', filterable: false }),
+    field({ name: 'scans', type: 'FILE', filterable: false, config: { many: true } }),
+    field({ name: 'secret', type: 'FILE', sensitive: true, filterable: false }),
+  ];
+  const sqlOf = (filter: FilterGroup['filters'][number]) => filterSql(group(filter), held);
+
+  it('asks a list of members as it asks a list of choices, binding the ids', () => {
+    const some = sqlOf({ field_path: 'team', operator: 'IN', values: ['4', '5'] });
+    expect(some.sql).toContain('jsonb_exists_any');
+    expect(some.values).toContainEqual(['4', '5']);
+    expect(sqlOf({ field_path: 'team', operator: 'IS_NULL' }).sql).toContain('jsonb_array_length');
+    expect(sqlOf({ field_path: 'team', operator: 'IN', values: ['4', null] }).sql).toContain(' OR ');
+  });
+
+  it('asks whether a file, or a list of files, holds any', () => {
+    const none = sqlOf({ field_path: 'contract', operator: 'IS_NULL' }).sql;
+    expect(none).toContain('NOT COALESCE');
+    expect(none).toContain("= 'string'");
+    expect(sqlOf({ field_path: 'contract', operator: 'IS_NOT_NULL' }).sql).not.toContain('NOT COALESCE');
+    expect(sqlOf({ field_path: 'scans', operator: 'IS_NOT_NULL' }).sql).toContain('jsonb_array_length');
+  });
+
+  it('refuses what does not fit a file, and a file marked sensitive', () => {
+    expect(errorsOf(() => sqlOf({ field_path: 'contract', operator: 'EQUALS', value: '1' }))).toEqual([
+      'contract:INVALID_FIELD',
+    ]);
+    expect(errorsOf(() => sqlOf({ field_path: 'secret', operator: 'IS_NULL' }))).toEqual([
+      'secret:INVALID_FIELD',
+    ]);
+  });
+});

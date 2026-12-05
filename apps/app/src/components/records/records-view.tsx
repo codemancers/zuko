@@ -37,10 +37,13 @@ import { VirtualSheet } from '@/components/records/virtual-sheet';
 import { LinkCell } from '@/components/records/link-cell';
 import { PickCell, type Option } from '@/components/records/pick-cell';
 import { ChoiceCell, choicesHeld } from '@/components/records/choice-cell';
+import { ChoiceFilterControl } from '@/components/records/choice-filter';
 import { PeopleFilterControl } from '@/components/records/people-filter';
 import {
   DateFilterControl,
+  FileFilterControl,
   NumberFilterControl,
+  TextFilterControl,
   type FilterControlProps,
 } from '@/components/records/range-filter';
 import { UsersCell } from '@/components/records/users-cell';
@@ -722,6 +725,22 @@ export function RecordsView({
     [objectName, associations, client, object, query, invalidateRecords],
   );
   const columns = useMemo(() => {
+    // The panel a field's filter opens, for those the sheet has none of: a range, a file, text with
+    // empty, and a choice in its colours.
+    const filterControlFor = (field: FieldDef) => {
+      const kind = headerFilterKind(field);
+      if (kind === 'number') return NumberFilterControl;
+      if (kind === 'date') return DateFilterControl;
+      if (kind === 'file') return FileFilterControl;
+      if (kind === 'text') return TextFilterControl;
+      if (field.type === 'ENUM' && kind === 'values') {
+        const Control = (props: FilterControlProps) => (
+          <ChoiceFilterControl {...props} colors={field.config.colors} />
+        );
+        return Control;
+      }
+      return undefined;
+    };
     // The filter panel of an owner, team or assigned column: the people or teams to tick from.
     const peopleFilter = (column: string) => {
       const asked = PEOPLE_FILTERS.find((p) => p.column === column)!;
@@ -753,11 +772,7 @@ export function RecordsView({
                 ],
               }
             : {}),
-          ...(headerFilterKind(field) === 'number'
-            ? { filterControl: NumberFilterControl }
-            : headerFilterKind(field) === 'date'
-              ? { filterControl: DateFilterControl }
-              : {}),
+          ...(filterControlFor(field) ? { filterControl: filterControlFor(field) } : {}),
         },
         size: index === 0 ? Math.max(widthOf(field), 280) : widthOf(field), // the name needs room
         // Several choices have no single value to put in order.

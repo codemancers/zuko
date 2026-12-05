@@ -1,7 +1,7 @@
 import { Prisma } from '../generated/prisma/client';
 import { validationFailed, type FieldError } from './errors';
 import { parseId } from './ids';
-import { holdsSeveralChoices, type FieldDef } from './field-types';
+import { holdsSeveralChoices, holdsSeveralMembers, holdsMany, type FieldDef } from './field-types';
 
 export const OPERATORS = [
   'EQUALS',
@@ -244,6 +244,30 @@ function compileChoices(filter: Filter, path: string, errors: FieldError[]): Pri
   }
 }
 
+/**
+ * A filter on a file field: whether the record holds a file, or none. A file field holds one id, or
+ * a list of them, so either shape counts, and an empty list is none.
+ */
+function compileFile(filter: Filter, field: FieldDef, errors: FieldError[]): Prisma.Sql {
+  const value = Prisma.sql`(r."properties"->${field.name})`;
+  const holdsOne = holdsMany(field)
+    ? Prisma.sql`(jsonb_typeof(${value}) = 'array' AND jsonb_array_length(${value}) > 0)`
+    : Prisma.sql`(jsonb_typeof(${value}) = 'string')`;
+  switch (filter.operator) {
+    case 'IS_NULL':
+      return Prisma.sql`NOT COALESCE(${holdsOne}, FALSE)`;
+    case 'IS_NOT_NULL':
+      return Prisma.sql`COALESCE(${holdsOne}, FALSE)`;
+    default:
+      errors.push({
+        field: filter.field_path,
+        code: 'INVALID_FIELD',
+        message: `'${String(filter.operator)}' does not apply to a file; use IS_NULL or IS_NOT_NULL`,
+      });
+      return Prisma.sql`FALSE`;
+  }
+}
+
 /** Convert a request value to what the column compares against, or undefined if it does not fit. */
 function coerce(kind: Kind, value: unknown): unknown {
   switch (kind) {
@@ -319,6 +343,14 @@ function compile(
   const linkField = fields.find((f) => f.name === filter.field_path && f.type === 'LINK');
   if (linkField) {
     return compileLink(filter, linkField, targets, errors);
+  }
+  // A list of members, and a file, can always be asked about: no one has to switch searching on.
+  const held = fields.find((f) => f.name === filter.field_path);
+  if (held && !held.sensitive && holdsSeveralMembers(held)) {
+    return compileChoices(filter, filter.field_path, errors);
+  }
+  if (held && !held.sensitive && held.type === 'FILE') {
+    return compileFile(filter, held, errors);
   }
   const column = resolveColumn(filter.field_path, fields, 'filter');
   if (isError(column)) {

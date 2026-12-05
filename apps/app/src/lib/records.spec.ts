@@ -569,4 +569,23 @@ describe('range and people filters in a URL', () => {
     const range = parseFilters(['amount~GREATER_THAN_OR_EQUAL_TO~3'], fields)[0];
     expect(describeFilter(fields, range)).toBe('amount ≥ 3');
   });
+
+  it('keeps has-a-file and has-no-file on a file, and a list of members, without searching on', () => {
+    const held = [
+      field('contract', 'FILE'),
+      field('team', 'USER', { config: { many: true } }),
+      field('secret', 'FILE', { sensitive: true }),
+    ];
+    const kept = parseFilters(
+      ['contract~IS_NOT_NULL~', 'contract~IS_NULL~', 'contract~EQUALS~1', 'team~IN~["4",null]', 'secret~IS_NULL~'],
+      held,
+    );
+    expect(kept.map(encodeFilter)).toEqual([
+      'contract~IS_NOT_NULL~',
+      'contract~IS_NULL~',
+      'team~IN~["4",null]',
+    ]);
+    expect(describeFilter(held, kept[0])).toBe('contract has a file');
+    expect(describeFilter(held, kept[1])).toBe('contract has no file');
+  });
 });
