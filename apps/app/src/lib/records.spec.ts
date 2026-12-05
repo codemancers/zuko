@@ -515,3 +515,58 @@ describe('fieldTypeLabel', () => {
     expect(fieldTypeLabel(field('owner', 'USER'))).toBe('Member');
   });
 });
+
+describe('range and people filters in a URL', () => {
+  const fields = [
+    field('amount', 'NUMBER', { filterable: true }),
+    field('due', 'TIMESTAMP', { filterable: true }),
+  ];
+
+  it('keeps at-least and at-most on a number or a date, and drops a date that is not one', () => {
+    const kept = parseFilters(
+      [
+        'amount~GREATER_THAN_OR_EQUAL_TO~3',
+        'amount~LESS_THAN_OR_EQUAL_TO~8',
+        'due~GREATER_THAN_OR_EQUAL_TO~2026-12-01T00:00:00.000Z',
+        'due~LESS_THAN_OR_EQUAL_TO~soon',
+        'amount~GREATER_THAN_OR_EQUAL_TO~abc',
+      ],
+      fields,
+    );
+    expect(kept.map(encodeFilter)).toEqual([
+      'amount~GREATER_THAN_OR_EQUAL_TO~3',
+      'amount~LESS_THAN_OR_EQUAL_TO~8',
+      'due~GREATER_THAN_OR_EQUAL_TO~2026-12-01T00:00:00.000Z',
+    ]);
+  });
+
+  it('keeps owner, team and assignee as lists of ids with null for none, and drops the rest', () => {
+    const kept = parseFilters(
+      [
+        'owner_id~IN~["4",null]',
+        'team_id~IN~["2"]',
+        'assignee~IN~["7"]',
+        'owner_id~IN~["abc"]',
+        'owner_id~EQUALS~4',
+        'assignee~IN~[]',
+        'team_id~IN~not json',
+      ],
+      fields,
+    );
+    expect(kept.map(encodeFilter)).toEqual([
+      'owner_id~IN~["4",null]',
+      'team_id~IN~["2"]',
+      'assignee~IN~["7"]',
+    ]);
+  });
+
+  it('says them in words, with names for people and teams', () => {
+    const filters = parseFilters(['owner_id~IN~["4",null]', 'team_id~IN~["2"]'], fields);
+    expect(describeFilter(fields, filters[0], { '4': 'Priya' }, {}, {})).toBe(
+      'Owner is any of Priya, No owner',
+    );
+    expect(describeFilter(fields, filters[1], {}, {}, { '2': 'Sales' })).toBe('Team is any of Sales');
+    const range = parseFilters(['amount~GREATER_THAN_OR_EQUAL_TO~3'], fields)[0];
+    expect(describeFilter(fields, range)).toBe('amount ≥ 3');
+  });
+});

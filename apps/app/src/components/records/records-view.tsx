@@ -37,6 +37,12 @@ import { VirtualSheet } from '@/components/records/virtual-sheet';
 import { LinkCell } from '@/components/records/link-cell';
 import { PickCell, type Option } from '@/components/records/pick-cell';
 import { ChoiceCell, choicesHeld } from '@/components/records/choice-cell';
+import { PeopleFilterControl } from '@/components/records/people-filter';
+import {
+  DateFilterControl,
+  NumberFilterControl,
+  type FilterControlProps,
+} from '@/components/records/range-filter';
 import { UsersCell } from '@/components/records/users-cell';
 import { RecordTimeline } from '@/components/records/record-timeline';
 import { RecordLinks } from '@/components/records/record-links';
@@ -77,6 +83,7 @@ import {
   searchBody,
   type RecordScope,
   valuesFromRecord,
+  PEOPLE_FILTERS,
   type ColumnFilter,
   type FieldDef,
   type FormValues,
@@ -574,7 +581,13 @@ export function RecordsView({
       ),
     [def, facets],
   );
-  const headerVersion = JSON.stringify([def?.version, filterKey, people.members, linkLabels]);
+  const headerVersion = JSON.stringify([
+    def?.version,
+    filterKey,
+    people.members,
+    people.teams,
+    linkLabels,
+  ]);
   const [seenHeaderVersion, setSeenHeaderVersion] = useState(headerVersion);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(urlColumnFilters);
   if (seenHeaderVersion !== headerVersion) {
@@ -709,22 +722,43 @@ export function RecordsView({
     [objectName, associations, client, object, query, invalidateRecords],
   );
   const columns = useMemo(() => {
+    // The filter panel of an owner, team or assigned column: the people or teams to tick from.
+    const peopleFilter = (column: string) => {
+      const asked = PEOPLE_FILTERS.find((p) => p.column === column)!;
+      const Control = (props: FilterControlProps) => (
+        <PeopleFilterControl
+          {...props}
+          options={asked.of === 'teams' ? people.teams : people.members}
+          none={asked.none}
+          me={asked.of === 'members' ? userId : undefined}
+        />
+      );
+      return Control;
+    };
     const fieldColumns = (fields ? columnsFor(fields) : []).map((field, index) =>
       col.accessor((row) => row.properties[field.name], {
         id: field.name,
         header: field.label,
-        // "Field settings" in the column's menu, only for those who may change them.
-        meta: canManage
-          ? {
-              menuItems: [
-                {
-                  label: 'Field settings',
-                  onClick: () =>
-                    update({ edit_field: field.name, new: null, open: null, add_field: null }),
-                },
-              ],
-            }
-          : undefined,
+        // "Settings" in the column's menu, only for those who may change them; and the filter
+        // control of a number or a date, which the sheet has none of.
+        meta: {
+          ...(canManage
+            ? {
+                menuItems: [
+                  {
+                    label: 'Settings',
+                    onClick: () =>
+                      update({ edit_field: field.name, new: null, open: null, add_field: null }),
+                  },
+                ],
+              }
+            : {}),
+          ...(headerFilterKind(field) === 'number'
+            ? { filterControl: NumberFilterControl }
+            : headerFilterKind(field) === 'date'
+              ? { filterControl: DateFilterControl }
+              : {}),
+        },
         size: index === 0 ? Math.max(widthOf(field), 280) : widthOf(field), // the name needs room
         // Several choices have no single value to put in order.
         enableSorting: field.filterable && !(field.type === 'ENUM' && field.config.many === true),
@@ -840,11 +874,14 @@ export function RecordsView({
     // Who is working on each record. Changed in the drawer, with each one's role.
     if (def) {
       fieldColumns.push(
-        col.display({
+        // An accessor column, since TanStack only filters columns that read a value.
+        col.accessor((row) => row.assignments, {
           id: 'assignees',
           header: 'Assigned',
           size: 220,
           enableSorting: false,
+          enableColumnFilter: true,
+          meta: { filterControl: peopleFilter('assignees') },
           cell: ({ row }) => (
             <AssigneesCell
               assignments={row.original.assignments ?? []}
@@ -861,11 +898,13 @@ export function RecordsView({
       { id: 'record_team', header: 'Team', key: 'team_id' as const, options: people.teams },
     ].map(
       (column) =>
-        col.display({
+        col.accessor((row) => row[column.key] ?? '', {
           id: column.id,
           header: column.header,
           size: 170,
           enableSorting: false,
+          enableColumnFilter: true,
+          meta: { filterControl: peopleFilter(column.id) },
           cell: ({ row }) => (
             <PickCell
               label={column.header}
@@ -912,6 +951,7 @@ export function RecordsView({
     changeLink,
     readyFacets,
     people,
+    userId,
   ]);
 
   // Edits made in the cells are saved a row at a time, and the sheet shows how each one went.
@@ -1234,6 +1274,7 @@ export function RecordsView({
       className={className}
       fields={def.fields}
       people={Object.fromEntries(people.members.map((m) => [m.value, m.label]))}
+      teams={Object.fromEntries(people.teams.map((t) => [t.value, t.label]))}
       links={linkLabels}
       filters={filters}
       onChange={(next) => update({ f: next.length ? next.map(encodeFilter) : null })}
@@ -1394,7 +1435,7 @@ export function RecordsView({
           labels={{
             addRow: `Add ${label}`,
             // A header that is not plain text is named by the column's id, so name it properly.
-            filter: (id) => `Filter ${fieldLabels[id] ?? id}`,
+            filter: () => 'Filters',
             filterText: (id) => `${fieldLabels[id] ?? id} contains`,
             sort: (id) => `Sort ${fieldLabels[id] ?? id}`,
             resize: (id) => `Resize ${fieldLabels[id] ?? id}`,

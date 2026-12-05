@@ -46,18 +46,40 @@ index 8bd6aec856031ac392fe39550a2ad27a1396957f..3ef459c4e1c3fa3884c1f133e4586cca
      hideColumn: 'Hide column',
      columns: 'Columns',
      filtered: '(filtered)',
+diff --git a/dist/ui/sheet-column-filter.d.ts b/dist/ui/sheet-column-filter.d.ts
+index 72acb2f36c0d10fd27f97ef5dea21ec5e2f5c81d..e752ff7bc263b5b7adbc173dd49b3e08c408c140 100644
+--- a/dist/ui/sheet-column-filter.d.ts
++++ b/dist/ui/sheet-column-filter.d.ts
+@@ -1,6 +1,6 @@
+ import type { Column, RowData } from '@tanstack/react-table';
+ import type { SheetFeatures } from '../hooks/use-sheet.js';
+-type FilterKind = 'text' | 'values';
++type FilterKind = 'text' | 'values' | 'custom';
+ /** The filter control a column asked for through its `filterFn`, if any. */
+ export declare function columnFilterKind<TData extends RowData>(column: Column<SheetFeatures, TData, unknown>): FilterKind | undefined;
+ type SheetColumnFilterProps<TData extends RowData> = {
 diff --git a/dist/ui/sheet-column-filter.js b/dist/ui/sheet-column-filter.js
-index 747332a14a010fe8a706a60bdf56e45756a5e55e..6204beac06f3b972c79ea73020d64c7dfce15173 100644
+index 747332a14a010fe8a706a60bdf56e45756a5e55e..0551ba170180017aef6a0840309e8371d5d9de9e 100644
 --- a/dist/ui/sheet-column-filter.js
 +++ b/dist/ui/sheet-column-filter.js
-@@ -57,6 +57,14 @@ export function SheetColumnFilter({ column, kind, label, }) {
+@@ -9,6 +9,9 @@ import { useSheetLabels } from './labels.js';
+ export function columnFilterKind(column) {
+     if (!column.getCanFilter())
+         return undefined;
++    // A column may bring its own control, for a filter the library has none of.
++    if (typeof column.columnDef.meta?.filterControl === 'function')
++        return 'custom';
+     // Only compared by identity, and TypeScript finds no overlap between a
+     // column's filter function type and a built-in one's.
+     const filterFn = column.columnDef.filterFn;
+@@ -57,6 +60,14 @@ export function SheetColumnFilter({ column, kind, label, }) {
                                  close();
                              }, className: "mt-2 text-xs text-sheet-link hover:text-sheet-link-hover dark:text-sheet-link-dark dark:hover:text-sheet-link-hover-dark", children: labels.clearFilter }))] })) })] }));
  }
 +/** The filter's controls and its clear link, for a menu that hosts them. */
 +export function SheetColumnFilterBody({ column, kind, label, close, }) {
 +    const labels = useSheetLabels();
-+    return (_jsxs(_Fragment, { children: [kind === 'text' ? (_jsx(TextFilter, { column: column, label: label, close: close })) : (_jsx(ValuesFilter, { column: column })), column.getIsFiltered() && (_jsx("button", { type: "button", onClick: () => {
++    return (_jsxs(_Fragment, { children: [kind === 'custom' ? (_jsx(column.columnDef.meta.filterControl, { column: column, label: label, close: close })) : kind === 'text' ? (_jsx(TextFilter, { column: column, label: label, close: close })) : (_jsx(ValuesFilter, { column: column })), column.getIsFiltered() && (_jsx("button", { type: "button", onClick: () => {
 +                        column.setFilterValue(undefined);
 +                        close();
 +                    }, className: "mt-2 text-xs text-sheet-link hover:text-sheet-link-hover dark:text-sheet-link-dark dark:hover:text-sheet-link-hover-dark", children: labels.clearFilter }))] }));
