@@ -1643,6 +1643,28 @@ describe('RecordsView', () => {
         expect(screen.queryByRole('columnheader', { name })).toBeNull();
     });
 
+    it('shows who made a record, and when, once they are turned on, and filters by them', async () => {
+      const backend = fakeBackend([ada()], { admin: true });
+      render(<RecordsView object="contact" />);
+      // The list of columns is a native popover, which jsdom has none of: told it opened, as the browser does.
+      HTMLElement.prototype.hidePopover ??= () => undefined;
+      const columns = await screen.findByRole('button', { name: 'Columns' });
+      const panel = document.getElementById(columns.getAttribute('popovertarget') ?? '');
+      fireEvent(panel!, Object.assign(new Event('toggle'), { newState: 'open' }));
+      for (const name of ['Created by', 'Created'])
+        fireEvent.click(within(panel!).getByRole('checkbox', { name, hidden: true }));
+      expect(await screen.findByRole('columnheader', { name: /Created by/ })).toBeTruthy();
+      expect(screen.getByRole('columnheader', { name: /^Created(?! by)/ })).toBeTruthy();
+
+      // Their filters work like any other column's.
+      act(() => navigation.go(`f=${encodeURIComponent('created_by~IN~["8"]')}`));
+      await waitFor(() =>
+        expect(listCalls(backend).at(-1)?.init?.json).toMatchObject({
+          filter_groups: [{ filters: [{ field_path: 'created_by', operator: 'IN', values: ['8'] }] }],
+        }),
+      );
+    });
+
     it('has Settings on a link column that opens the link field, on the side that holds it', async () => {
       fakeBackend([ada()], { admin: true });
       render(<RecordsView object="contact" />);
