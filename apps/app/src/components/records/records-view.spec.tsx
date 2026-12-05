@@ -829,6 +829,42 @@ describe('RecordsView', () => {
       });
     });
 
+    it.each([
+      ['owner_id~IN~["8"]', 'owner_id', ['8']],
+      ['team_id~IN~["3"]', 'team_id', ['3']],
+      ['assignee~IN~["8",null]', 'assignee', ['8', null]],
+      ['created_by~IN~["8"]', 'created_by', ['8']],
+      ['updated_by~IN~["8"]', 'updated_by', ['8']],
+    ])('sends %s as a people filter, with a chip', async (param, path, values) => {
+      const backend = fakeBackend(three());
+      render(<RecordsView object="contact" />);
+      await screen.findByText('Lovelace');
+
+      act(() => navigation.go(`f=${encodeURIComponent(param)}`));
+      expect(await screen.findByRole('list', { name: 'Active filters' })).toBeTruthy();
+      await waitFor(() =>
+        expect(listCalls(backend).at(-1)?.init?.json).toMatchObject({
+          filter_groups: [{ filters: [{ field_path: path, operator: 'IN', values }] }],
+        }),
+      );
+    });
+
+    it('sends a filter on the other side of a link, with a chip naming the field', async () => {
+      const backend = fakeBackend(three(), { reverseLink: true });
+      render(<RecordsView object="contact" />);
+      await screen.findByText('Lovelace');
+
+      act(() => navigation.go(`f=${encodeURIComponent('reverse:contact_company~IN~["50"]')}`));
+      await waitFor(() =>
+        expect(listCalls(backend).at(-1)?.init?.json).toMatchObject({
+          filter_groups: [
+            { filters: [{ field_path: 'reverse:contact_company', operator: 'IN', values: ['50'] }] },
+          ],
+        }),
+      );
+      expect(await screen.findByRole('list', { name: 'Active filters' })).toBeTruthy();
+    });
+
     it('restores filters from a link, removes one from its chip, and ignores a bad one', async () => {
       navigation.reset('f=score~GREATER_THAN~100&f=nonsense~EQUALS~x&f=score~CONTAINS~1');
       fakeBackend(three());
