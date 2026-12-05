@@ -309,9 +309,16 @@ async function fetchPage(
  * drawer) and `?new=1` (the add drawer). Changing any of them rewrites the URL, and loading
  * a URL restores them.
  */
-type FacetMeta = { headerFacets: Record<string, Map<unknown, number>> };
-const getHeaderFacets = (table: { options: { meta?: unknown } }, columnId: string) => () =>
-  (table.options.meta as FacetMeta).headerFacets[columnId] ?? new Map<unknown, number>();
+type FacetMeta = {
+  headerFacets: Record<string, Map<unknown, number>>;
+  /** Asked for when a column's filter panel opens, so its values are fetched only then. */
+  wantFacets: (columnId: string) => void;
+};
+const getHeaderFacets = (table: { options: { meta?: unknown } }, columnId: string) => () => {
+  const meta = table.options.meta as FacetMeta;
+  meta.wantFacets(columnId);
+  return meta.headerFacets[columnId] ?? new Map<unknown, number>();
+};
 
 export function RecordsView({
   object,
@@ -531,9 +538,24 @@ export function RecordsView({
     assigned: useQuery(countOf('assigned')),
   };
 
+  // A column's values are counted only when they are needed: when its filter panel is opened, or
+  // when a filter is on it (the chips name what is filtered). Counting every column on every
+  // change would be a scan of the records per column each time.
+  const [openedFacets, setOpenedFacets] = useState<ReadonlySet<string>>(new Set());
+  const wantFacets = useCallback((columnId: string) => {
+    // Asked while the panel renders, so the state is set once that render is done.
+    queueMicrotask(() =>
+      setOpenedFacets((current) => (current.has(columnId) ? current : new Set(current).add(columnId))),
+    );
+  }, []);
   const facetFields = useMemo(
-    () => filterFields.filter((field) => headerFilterKind(field) === 'values'),
-    [filterFields],
+    () =>
+      filterFields.filter(
+        (field) =>
+          headerFilterKind(field) === 'values' &&
+          (openedFacets.has(field.name) || filters.some((filter) => filter.field === field.name)),
+      ),
+    [filterFields, openedFacets, filters],
   );
   const facetQueries = useQueries({
     queries: facetFields.map((field) => {
@@ -570,10 +592,6 @@ export function RecordsView({
     const entries = JSON.parse(facetKey) as FacetEntry[][];
     return Object.fromEntries(facetFields.map((field, index) => [field.name, entries[index]]));
   }, [facetKey, facetFields]);
-  const readyFacets = facetFields
-    .filter((_, index) => !!facetQueries[index].data)
-    .map((field) => field.name)
-    .join('\n');
   const facetProblem = facetQueries.find((query) => query.isError)?.error;
   const headerFacets = Object.fromEntries(
     facetFields.map((field) => [
@@ -800,7 +818,7 @@ export function RecordsView({
         filterFn:
           headerFilterKind(field) === 'text'
             ? textFilter
-            : readyFacets.split('\n').includes(field.name)
+            : headerFilterKind(field) === 'values'
               ? valuesFilter
               : undefined,
         cell: ({ row }) => {
@@ -904,8 +922,7 @@ export function RecordsView({
         enableSorting: false,
         enableColumnFilter: !!linkField,
         meta: settings ? { menuItems: [{ label: 'Settings', onClick: settings }] } : undefined,
-        filterFn:
-          linkField && readyFacets.split('\n').includes(linkField.name) ? valuesFilter : undefined,
+        filterFn: linkField ? valuesFilter : undefined,
         cell: ({ row }) => (
           <LinkCell
             kind={kind}
@@ -1043,7 +1060,6 @@ export function RecordsView({
     canManage,
     update,
     changeLink,
-    readyFacets,
     people,
     invalidateRecords,
     userId,
@@ -1095,7 +1111,7 @@ export function RecordsView({
     rowChanges,
     manualSorting: true,
     manualFiltering: true,
-    meta: { headerFacets },
+    meta: { headerFacets, wantFacets },
     facetedUniqueValues: getHeaderFacets,
     onColumnFiltersChange: setColumnFilters,
     onColumnOrderChange: layout.options.onColumnOrderChange,
