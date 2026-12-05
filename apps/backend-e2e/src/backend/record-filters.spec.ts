@@ -303,3 +303,48 @@ describe('whose a record is, and its team', () => {
     expect(await refused(owner, by('owner_id', ['nope']))).toBe(400);
   });
 });
+
+describe('counting records by member', () => {
+  const FACETS = `${REC}/facets`;
+  const countBy = async (user: User, field: string, filters: unknown[] = []) =>
+    ok(await user.post(FACETS, { field, filter_groups: filters.length ? [{ filters }] : [] })) as {
+      results: { value: string | null; label: string | null; count: number }[];
+    };
+  let a: string;
+  let b: string;
+  let c: string;
+
+  beforeAll(async () => {
+    a = (await create(owner, { first_name: 'CountA' })).id;
+    b = (await create(owner, { first_name: 'CountB' })).id;
+    c = (await create(owner, { first_name: 'CountC' })).id;
+    for (const [record, user] of [[a, alice], [b, alice], [b, owner]] as const)
+      ok(await owner.post(`${REC}/${record}/assignments`, { user_id: user.id }), 201);
+  });
+
+  const mine = [{ field_path: 'first_name', operator: 'STARTS_WITH', value: 'Count' }];
+
+  it('counts per assignee, a record with several under each, and one with nobody as no value', async () => {
+    const result = await countBy(owner, 'assignee', mine);
+    const of = (value: string | null) => result.results.find((r) => r.value === value);
+    expect(of(alice.id)).toMatchObject({ count: 2, label: expect.any(String) });
+    expect(of(owner.id)?.count).toBe(1);
+    expect(of(null)?.count).toBe(1); // c
+  });
+
+  it('counts per owner, creator and last editor, with names', async () => {
+    for (const field of ['owner_id', 'created_by', 'updated_by']) {
+      const result = await countBy(owner, field, mine);
+      expect(result.results).toEqual([{ value: owner.id, label: expect.any(String), count: 3 }]);
+    }
+    expect(c).toBeTruthy();
+  });
+
+  it('counts only what the caller may see, and refuses what is not a member column', async () => {
+    // Alice is assigned to a and b only.
+    const seen = await countBy(alice, 'assignee', mine);
+    expect(seen.results.reduce((sum, r) => sum + r.count, 0)).toBeGreaterThan(0);
+    expect(seen.results.find((r) => r.value === null)).toBeUndefined();
+    expect((await owner.post(FACETS, { field: 'team_id', filter_groups: [] })).status).toBe(400);
+  });
+});

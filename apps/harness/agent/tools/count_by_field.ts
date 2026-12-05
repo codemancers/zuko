@@ -10,7 +10,7 @@ export default defineTool({
     object,
     field: z
       .string()
-      .describe('A filterable field, a link field, or "reverse:<link name>" from the other side of a link, to group by the records it links to (each comes back with its name as `label`), or a member field that holds several (each member counted once per record). See describe_object_type.'),
+      .describe('A filterable field, a link field, or "reverse:<link name>" from the other side of a link, to group by the records it links to (each comes back with its name as `label`), or a member field that holds several (each member counted once per record), or one of "assignee" (who is assigned, in any role; a record with several is counted under each, and one with nobody under a null value), "owner_id", "created_by" or "updated_by" to count per person (each comes back with the member\'s name as `label`; use it for workload questions such as "how many tasks per person?"). See describe_object_type.'),
     filter_groups: filterGroups,
     assigned_to: z
       .string()
