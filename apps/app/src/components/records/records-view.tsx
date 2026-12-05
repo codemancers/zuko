@@ -16,7 +16,7 @@ import {
   type SortingState,
   type Updater,
 } from '@tanstack/react-table';
-import { AlertCircle, LoaderCircle, Plus, RefreshCw, Settings } from 'lucide-react';
+import { AlertCircle, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
 import { AddFieldDrawer } from '@/components/records/add-field-drawer';
 import { FieldSettingsDrawer } from '@/components/records/fields-drawer';
 import {
@@ -720,25 +720,19 @@ export function RecordsView({
     const fieldColumns = (fields ? columnsFor(fields) : []).map((field, index) =>
       col.accessor((row) => row.properties[field.name], {
         id: field.name,
-        // A cog beside the name opens the field's settings; it is only there for those who may change them.
-        header: canManage
-          ? () => (
-              <span className="flex items-center gap-1">
-                {field.label}
-                <button
-                  type="button"
-                  aria-label={`Settings for ${field.label}`}
-                  title="Field settings"
-                  onClick={() =>
-                    update({ edit_field: field.name, new: null, open: null, add_field: null })
-                  }
-                  className="text-sheet-fg/30 opacity-0 transition-opacity group-hover:opacity-100 hover:text-sheet-fg focus-visible:opacity-100"
-                >
-                  <Settings className="size-3" aria-hidden />
-                </button>
-              </span>
-            )
-          : field.label,
+        header: field.label,
+        // "Field settings" in the column's menu, only for those who may change them.
+        meta: canManage
+          ? {
+              menuItems: [
+                {
+                  label: 'Field settings',
+                  onClick: () =>
+                    update({ edit_field: field.name, new: null, open: null, add_field: null }),
+                },
+              ],
+            }
+          : undefined,
         size: index === 0 ? Math.max(widthOf(field), 280) : widthOf(field), // the name needs room
         enableSorting: field.filterable,
         enableColumnFilter: headerFilterKind(field) !== undefined,

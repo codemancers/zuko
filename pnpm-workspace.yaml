@@ -4,3 +4,5 @@ packages:
 autoInstallPeers: true
 onlyBuiltDependencies:
   - 'nx'
+patchedDependencies:
+  '@codemancers/sheets': patches/@codemancers__sheets.patch
