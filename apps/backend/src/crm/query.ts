@@ -1,7 +1,7 @@
 import { Prisma } from '../generated/prisma/client';
 import { validationFailed, type FieldError } from './errors';
 import { parseId } from './ids';
-import type { FieldDef } from './field-types';
+import { holdsSeveralChoices, type FieldDef } from './field-types';
 
 export const OPERATORS = [
   'EQUALS',
@@ -96,6 +96,14 @@ export function resolveColumn(
       message: `Field '${path}' is not ${usage === 'sort' ? 'sortable' : 'filterable'}; mark it filterable first`,
     };
   }
+  // A list of choices has no single value to put in order.
+  if (usage === 'sort' && holdsSeveralChoices(field)) {
+    return {
+      field: path,
+      code: 'INVALID_SORT_FIELD',
+      message: `Field '${path}' holds several choices and cannot be sorted`,
+    };
+  }
   const kind = KIND_BY_TYPE[field.type] ?? 'text';
   const raw = Prisma.sql`(r."properties"->>${path})`;
   const expr = kind === 'text' ? raw : Prisma.sql`${raw}::${Prisma.raw(PG_BY_KIND[kind])}`;
@@ -179,6 +187,61 @@ function compileLink(
   }
 }
 
+/** The choices a record holds in a field that holds several, as a jsonb list; none when it holds none. */
+export const choicesOf = (path: string) => Prisma.sql`(CASE WHEN jsonb_typeof(r."properties"->${path}) = 'array'
+  THEN r."properties"->${path} ELSE '[]'::jsonb END)`;
+
+/**
+ * A filter on a field that holds several choices: whether the record holds a choice, any of some,
+ * or none at all. NOT_EQUALS and NOT_IN are the opposite of EQUALS and IN, so a record with no
+ * choices is among them.
+ */
+function compileChoices(filter: Filter, path: string, errors: FieldError[]): Prisma.Sql {
+  const bad = (message: string) => {
+    errors.push({ field: filter.field_path, code: 'INVALID_FIELD', message });
+    return Prisma.sql`FALSE`;
+  };
+  const list = choicesOf(path);
+  const none = Prisma.sql`jsonb_array_length(${list}) = 0`;
+  const holdsAny = (choices: string[]) => Prisma.sql`jsonb_exists_any(${list}, ${choices}::text[])`;
+  switch (filter.operator) {
+    case 'IS_NULL':
+      return none;
+    case 'IS_NOT_NULL':
+      return Prisma.sql`NOT (${none})`;
+    case 'EQUALS':
+    case 'NOT_EQUALS': {
+      if (typeof filter.value !== 'string') return bad(`'${filter.operator}' needs a text value`);
+      return filter.operator === 'EQUALS'
+        ? holdsAny([filter.value])
+        : Prisma.sql`NOT ${holdsAny([filter.value])}`;
+    }
+    case 'IN':
+    case 'NOT_IN': {
+      const supplied = filter.values ?? [];
+      const choices = supplied.filter((value) => value !== null);
+      if (
+        supplied.length === 0 ||
+        supplied.length > 1000 ||
+        choices.some((value) => typeof value !== 'string')
+      ) {
+        return bad(`'${filter.operator}' needs between 1 and 1000 text values`);
+      }
+      const matches = choices.length === 0 ? Prisma.sql`FALSE` : holdsAny(choices as string[]);
+      // A null stands for "holds no choice at all".
+      return filter.operator === 'IN'
+        ? supplied.includes(null)
+          ? Prisma.sql`(${none} OR ${matches})`
+          : matches
+        : supplied.includes(null)
+          ? Prisma.sql`(NOT (${none}) AND NOT ${matches})`
+          : Prisma.sql`NOT ${matches}`;
+    }
+    default:
+      return bad(`'${String(filter.operator)}' does not apply to several choices; use IN, NOT_IN, EQUALS, NOT_EQUALS, IS_NULL or IS_NOT_NULL`);
+  }
+}
+
 /** Convert a request value to what the column compares against, or undefined if it does not fit. */
 function coerce(kind: Kind, value: unknown): unknown {
   switch (kind) {
@@ -218,6 +281,10 @@ function compile(
     errors.push({ field: filter.field_path, code: 'INVALID_FIELD', message });
     return Prisma.sql`FALSE`;
   };
+  const named = fields.find((f) => f.name === filter.field_path);
+  if (named && holdsSeveralChoices(named)) {
+    return compileChoices(filter, filter.field_path, errors);
+  }
   const { expr, kind, pg } = column;
   const one = () => coerce(kind, filter.value);
   const many = () => (filter.values ?? []).map((v) => coerce(kind, v));

@@ -22,7 +22,15 @@ export interface FieldDef {
   sensitive: boolean;
   max_length: number | null;
   /** `target` and `link` are for a link field; `many` for a link, user or file field. */
-  config: { options?: string[]; target?: string; many?: boolean; link?: string };
+  config: {
+    options?: string[];
+    /** A colour name for some of the options. */
+    colors?: Record<string, string>;
+    target?: string;
+    many?: boolean;
+    link?: string;
+    description?: string;
+  };
 }
 
 export interface ObjectDef {
@@ -124,7 +132,7 @@ export function emptyValues(fields: FieldDef[]): FormValues {
   return Object.fromEntries(
     editableFields(fields).map((f) => [
       f.name,
-      f.type === 'BOOLEAN' ? false : f.type === 'USER' && f.config.many ? [] : '',
+      f.type === 'BOOLEAN' ? false : (f.type === 'USER' || f.type === 'ENUM') && f.config.many ? [] : '',
     ]),
   );
 }
@@ -138,7 +146,7 @@ export function valuesFromRecord(
     editableFields(fields).map((f) => {
       const value = properties[f.name];
       if (f.type === 'BOOLEAN') return [f.name, value === true];
-      if (f.type === 'USER' && f.config.many) return [f.name, memberIds(value)];
+      if ((f.type === 'USER' || f.type === 'ENUM') && f.config.many) return [f.name, memberIds(value)];
       if (value === undefined || value === null) return [f.name, ''];
       if (f.type === 'TIMESTAMP') return [f.name, String(value).slice(0, 10)];
       return [f.name, String(value)];
@@ -194,6 +202,7 @@ export function formatValue(field: FieldDef, value: unknown): string {
       .map((file) => (file && typeof file === 'object' ? String((file as { filename?: unknown }).filename ?? '') : ''))
       .filter(Boolean)
       .join(', ');
+  if (Array.isArray(value)) return value.map(String).join(', '); // several choices or members
   if (field.type === 'NUMBER')
     return typeof value === 'number' ? numberFormat.format(value) : String(value);
   if (field.type === 'TIMESTAMP') {
@@ -271,9 +280,12 @@ export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   TIMESTAMP: 'Date',
   ENUM: 'Choice',
   LINK: 'Link',
-  USER: 'User',
+  USER: 'Member',
   FILE: 'File',
 };
+
+/** What a field's type is called. */
+export const fieldTypeLabel = (field: Pick<FieldDef, 'type'>) => FIELD_TYPE_LABELS[field.type];
 
 /** A field's key from its label: lowercase letters, digits and underscores, starting with a letter. */
 export function keyFromLabel(label: string): string {
@@ -287,6 +299,29 @@ export function keyFromLabel(label: string): string {
   return /^[a-z]/.test(key) || key === '' ? key : `f_${key}`.slice(0, 63);
 }
 
+/** One choice of a choice field. An empty colour is none. */
+export interface Choice {
+  name: string;
+  color: string;
+}
+
+/** The choices of a choice field as the server wants them: in order, named once each, with their colours. */
+export function choiceConfig(choices: Choice[]) {
+  const seen = new Set<string>();
+  const kept = choices
+    .map((choice) => ({ name: choice.name.trim(), color: choice.color }))
+    .filter((choice) => choice.name !== '' && !seen.has(choice.name) && seen.add(choice.name));
+  return {
+    options: kept.map((choice) => choice.name),
+    colors: Object.fromEntries(
+      kept.filter((choice) => choice.color).map((choice) => [choice.name, choice.color]),
+    ),
+  };
+}
+
+export const choicesFromField = (field: Pick<FieldDef, 'config'>): Choice[] =>
+  (field.config.options ?? []).map((name) => ({ name, color: field.config.colors?.[name] ?? '' }));
+
 export interface NewField {
   label: string;
   name: string;
@@ -294,8 +329,10 @@ export interface NewField {
   required: boolean;
   unique: boolean;
   filterable: boolean;
-  /** One choice per line; only for a choice field. */
-  options: string;
+  /** What the field is for; may be empty. */
+  description: string;
+  /** The choices, in order; only for a choice field. */
+  choices: Choice[];
   /** For a link: the object it points at. */
   target: string;
   /** For a link or user field: whether it holds many. */
@@ -304,13 +341,18 @@ export interface NewField {
 
 /** The request body for adding a field. */
 export function newFieldBody(field: NewField) {
-  const options = field.options
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line, index, all) => line !== '' && all.indexOf(line) === index);
   const link = field.type === 'LINK';
   const user = field.type === 'USER';
   const file = field.type === 'FILE';
+  const description = field.description.trim();
+  const several = field.type === 'ENUM' && field.many;
+  const config = {
+    ...(field.type === 'ENUM' ? choiceConfig(field.choices) : {}),
+    ...(several ? { many: true } : {}),
+    ...(link ? { target: field.target, many: field.many } : {}),
+    ...(user || file ? { many: field.many } : {}),
+    ...(description ? { description } : {}),
+  };
   return {
     name: field.name,
     label: field.label.trim(),
@@ -318,11 +360,9 @@ export function newFieldBody(field: NewField) {
     // A link or file is never required (a record is added before it can have either), unique or
     // searched; a list of members cannot be searched.
     required: link || file ? false : field.required,
-    unique: link || user || file ? false : field.unique,
+    unique: link || user || file || several ? false : field.unique,
     filterable: link || file || (user && field.many) ? false : field.filterable,
-    ...(field.type === 'ENUM' ? { config: { options } } : {}),
-    ...(link ? { config: { target: field.target, many: field.many } } : {}),
-    ...(user || file ? { config: { many: field.many } } : {}),
+    ...(Object.keys(config).length > 0 ? { config } : {}),
   };
 }
 
@@ -331,9 +371,10 @@ export interface FieldEdit {
   label: string;
   filterable: boolean;
   required: boolean;
-  /** One choice per line; only for a choice field. */
-  options: string;
-  /** For a link or user field: whether it holds many. */
+  description: string;
+  /** The choices, in order; only for a choice field. */
+  choices: Choice[];
+  /** For a choice, link, member or file field: whether it holds many. */
   many: boolean;
 }
 
@@ -341,15 +382,10 @@ export const editFromField = (field: FieldDef): FieldEdit => ({
   label: field.label,
   filterable: field.filterable,
   required: field.required,
-  options: (field.config.options ?? []).join('\n'),
+  description: field.config.description ?? '',
+  choices: choicesFromField(field),
   many: field.config.many === true,
 });
-
-const optionList = (text: string) =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line, index, all) => line !== '' && all.indexOf(line) === index);
 
 /** Only what changed, as the update request wants it. Empty when nothing did. */
 export function fieldPatchBody(field: FieldDef, edit: FieldEdit) {
@@ -357,21 +393,37 @@ export function fieldPatchBody(field: FieldDef, edit: FieldEdit) {
     label?: string;
     filterable?: boolean;
     required?: boolean;
-    config?: { options?: string[]; many?: boolean };
+    config?: {
+      options?: string[];
+      colors?: Record<string, string>;
+      many?: boolean;
+      description?: string;
+    };
   } = {};
+  const config: NonNullable<typeof body.config> = {};
   if (edit.label.trim() !== field.label) body.label = edit.label.trim();
   if (edit.filterable !== field.filterable) body.filterable = edit.filterable;
   if (edit.required !== field.required) body.required = edit.required;
   if (field.type === 'ENUM') {
-    const options = optionList(edit.options);
-    if (JSON.stringify(options) !== JSON.stringify(field.config.options ?? []))
-      body.config = { options };
+    const next = choiceConfig(edit.choices);
+    const before = choiceConfig(choicesFromField(field));
+    if (JSON.stringify(next.options) !== JSON.stringify(before.options)) config.options = next.options;
+    // Colours go along with the choices, so what is kept is what the request says.
+    if (
+      config.options ||
+      JSON.stringify(Object.entries(next.colors).sort()) !==
+        JSON.stringify(Object.entries(before.colors).sort())
+    )
+      config.colors = next.colors;
   }
   if (
-    (field.type === 'LINK' || field.type === 'USER' || field.type === 'FILE') &&
+    (field.type === 'LINK' || field.type === 'USER' || field.type === 'FILE' || field.type === 'ENUM') &&
     edit.many !== (field.config.many === true)
   )
-    body.config = { many: edit.many };
+    config.many = edit.many;
+  if (edit.description.trim() !== (field.config.description ?? ''))
+    config.description = edit.description.trim();
+  if (Object.keys(config).length > 0) body.config = config;
   return body;
 }
 

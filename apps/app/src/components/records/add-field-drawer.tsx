@@ -18,7 +18,10 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { Separator } from '@/components/ui/separator';
+import { ChoiceEditor, DescriptionField } from '@/components/records/choice-editor';
 import { api, ApiError } from '@/lib/api';
+import { startingColor } from '@/lib/choice-colors';
 import {
   FIELD_TYPE_LABELS,
   keyFromLabel,
@@ -34,12 +37,16 @@ const BLANK: NewField = {
   required: false,
   unique: false,
   filterable: true,
-  options: '',
+  description: '',
+  // Two blank rows to start, as a choice needs somewhere to be typed.
+  choices: [
+    { name: '', color: startingColor(0) },
+    { name: '', color: startingColor(1) },
+  ],
   target: '',
   many: false,
 };
 const TYPES = Object.keys(FIELD_TYPE_LABELS) as FieldType[];
-
 /** The drawer for adding a field to an object. The new field appears as a column straight away. */
 export function AddFieldDrawer({
   object,
@@ -83,6 +90,8 @@ export function AddFieldDrawer({
   const link = field.type === 'LINK';
   const user = field.type === 'USER';
   const file = field.type === 'FILE';
+  // A choice field that holds several choices, rather than one.
+  const several = field.type === 'ENUM' && field.many;
   const change = (changes: Partial<NewField>) =>
     setField((current) => ({ ...current, ...changes }));
 
@@ -123,7 +132,7 @@ export function AddFieldDrawer({
         <DrawerHeader>
           <DrawerTitle>Add field</DrawerTitle>
           <DrawerDescription>
-            A new column for every {label}. The key and type cannot be changed afterwards.
+            A new column for every {label}. The type cannot be changed afterwards.
           </DrawerDescription>
         </DrawerHeader>
         {formError && (
@@ -141,23 +150,43 @@ export function AddFieldDrawer({
             }}
           >
             <FieldGroup className="gap-4">
-              <Field>
-                <FieldLabel htmlFor="add-field-label">Label *</FieldLabel>
-                <Input
-                  id="add-field-label"
-                  required
-                  maxLength={100}
-                  value={field.label}
-                  aria-invalid={errors.label ? true : undefined}
-                  onChange={(event) =>
-                    change({
-                      label: event.target.value,
-                      ...(keyEdited ? {} : { name: keyFromLabel(event.target.value) }),
-                    })
-                  }
-                />
-                {error('label')}
-              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field>
+                  <FieldLabel htmlFor="add-field-label">Field title *</FieldLabel>
+                  <Input
+                    id="add-field-label"
+                    required
+                    maxLength={100}
+                    placeholder="Priority, Stage, Status…"
+                    value={field.label}
+                    aria-invalid={errors.label ? true : undefined}
+                    onChange={(event) =>
+                      change({
+                        label: event.target.value,
+                        ...(keyEdited ? {} : { name: keyFromLabel(event.target.value) }),
+                      })
+                    }
+                  />
+                  {error('label')}
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="add-field-type">Field type</FieldLabel>
+                  <NativeSelect
+                    id="add-field-type"
+                    value={field.type}
+                    onChange={(event) =>
+                      change({ type: event.target.value as FieldType, many: false })
+                    }
+                  >
+                    {TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {FIELD_TYPE_LABELS[type]}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  {error('type')}
+                </Field>
+              </div>
               <Field>
                 <FieldLabel htmlFor="add-field-name">Key *</FieldLabel>
                 <Input
@@ -172,25 +201,15 @@ export function AddFieldDrawer({
                 />
                 <FieldDescription>
                   Lowercase letters, digits and underscores. What the API and integrations call this
-                  field.
+                  field. It cannot be changed afterwards.
                 </FieldDescription>
                 {error('name')}
               </Field>
-              <Field>
-                <FieldLabel htmlFor="add-field-type">Type</FieldLabel>
-                <NativeSelect
-                  id="add-field-type"
-                  value={field.type}
-                  onChange={(event) => change({ type: event.target.value as FieldType })}
-                >
-                  {TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {FIELD_TYPE_LABELS[type]}
-                    </option>
-                  ))}
-                </NativeSelect>
-                {error('type')}
-              </Field>
+              <DescriptionField
+                id="add-field-description"
+                value={field.description}
+                onChange={(description) => change({ description })}
+              />
               {link && (
                 <Field>
                   <FieldLabel htmlFor="add-field-target">Links to *</FieldLabel>
@@ -254,60 +273,72 @@ export function AddFieldDrawer({
               )}
               {field.type === 'ENUM' && (
                 <Field>
-                  <FieldLabel htmlFor="add-field-options">Choices *</FieldLabel>
-                  <textarea
-                    id="add-field-options"
-                    required
-                    rows={5}
-                    value={field.options}
-                    aria-invalid={errors.options ? true : undefined}
-                    onChange={(event) => change({ options: event.target.value })}
-                    className="w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
-                  />
-                  <FieldDescription>One per line.</FieldDescription>
-                  {error('options')}
-                </Field>
-              )}
-              {!link && !file && !(user && field.many) && (
-                <label className="flex items-center gap-2 text-sm font-medium">
-                  <input
-                    type="checkbox"
-                    checked={field.filterable}
-                    onChange={(e) => change({ filterable: e.target.checked })}
-                    className="size-4 accent-primary"
-                  />
-                  Searchable and sortable
-                </label>
-              )}
-              {!link && !user && !file && (
-                <label className="flex items-center gap-2 text-sm font-medium">
-                  <input
-                    type="checkbox"
-                    checked={field.unique}
-                    onChange={(e) => change({ unique: e.target.checked })}
-                    className="size-4 accent-primary"
-                  />
-                  Each value can be used once
-                </label>
-              )}
-              {!link && !file && (
-                <div>
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <input
                       type="checkbox"
-                      checked={field.required}
-                      disabled={hasRecords}
-                      onChange={(e) => change({ required: e.target.checked })}
+                      checked={field.many}
+                      onChange={(e) => change({ many: e.target.checked })}
                       className="size-4 accent-primary"
                     />
-                    Required
+                    Allow selecting multiple options
                   </label>
-                  {hasRecords && (
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Not available while there are {label} records to fill in.
-                    </p>
-                  )}
-                </div>
+                  <FieldLabel htmlFor="add-field-options">Options *</FieldLabel>
+                  <ChoiceEditor
+                    id="add-field-options"
+                    choices={field.choices}
+                    invalid={!!errors.options}
+                    onChange={(choices) => change({ choices })}
+                  />
+                  {error('options')}
+                </Field>
+              )}
+              {!link && !file && (
+                <>
+                  <Separator />
+                  <div className="space-y-3">
+                    {!link && !file && !(user && field.many) && (
+                      <label className="flex items-center gap-2 text-sm font-medium">
+                        <input
+                          type="checkbox"
+                          checked={field.filterable}
+                          onChange={(e) => change({ filterable: e.target.checked })}
+                          className="size-4 accent-primary"
+                        />
+                        {several ? 'Searchable' : 'Searchable and sortable'}
+                      </label>
+                    )}
+                    {!link && !user && !file && !several && (
+                      <label className="flex items-center gap-2 text-sm font-medium">
+                        <input
+                          type="checkbox"
+                          checked={field.unique}
+                          onChange={(e) => change({ unique: e.target.checked })}
+                          className="size-4 accent-primary"
+                        />
+                        Each value can be used once
+                      </label>
+                    )}
+                    {!link && !file && (
+                      <div>
+                        <label className="flex items-center gap-2 text-sm font-medium">
+                          <input
+                            type="checkbox"
+                            checked={field.required}
+                            disabled={hasRecords}
+                            onChange={(e) => change({ required: e.target.checked })}
+                            className="size-4 accent-primary"
+                          />
+                          Required
+                        </label>
+                        {hasRecords && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Not available while there are {label} records to fill in.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
             </FieldGroup>
           </form>

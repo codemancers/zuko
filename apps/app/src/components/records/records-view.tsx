@@ -36,6 +36,7 @@ import { RecordForm } from '@/components/records/record-form';
 import { VirtualSheet } from '@/components/records/virtual-sheet';
 import { LinkCell } from '@/components/records/link-cell';
 import { PickCell, type Option } from '@/components/records/pick-cell';
+import { ChoiceCell, choicesHeld } from '@/components/records/choice-cell';
 import { UsersCell } from '@/components/records/users-cell';
 import { RecordTimeline } from '@/components/records/record-timeline';
 import { RecordLinks } from '@/components/records/record-links';
@@ -160,15 +161,6 @@ function bodyFromChanges(fields: FieldDef[], changes: Record<string, unknown>) {
     ...(team !== undefined ? { team_id: team === '' ? null : team } : {}),
   };
 }
-
-/** A choice field edited in place. */
-const ChoiceCell = ({ field, value }: { field: FieldDef; value: string }) => (
-  <PickCell
-    label={field.label}
-    value={value}
-    options={(field.config.options ?? []).map((o) => ({ value: o, label: o }))}
-  />
-);
 
 /**
  * A date field edited in place, with the browser's own date picker. Typing a date passes through
@@ -734,7 +726,8 @@ export function RecordsView({
             }
           : undefined,
         size: index === 0 ? Math.max(widthOf(field), 280) : widthOf(field), // the name needs room
-        enableSorting: field.filterable,
+        // Several choices have no single value to put in order.
+        enableSorting: field.filterable && !(field.type === 'ENUM' && field.config.many === true),
         enableColumnFilter: headerFilterKind(field) !== undefined,
         filterFn:
           headerFilterKind(field) === 'text'
@@ -786,7 +779,13 @@ export function RecordsView({
               />
             );
           if (editable && field.type === 'ENUM')
-            return <ChoiceCell field={field} value={raw == null ? '' : String(raw)} />;
+            return (
+              <ChoiceCell
+                field={field}
+                rowLabel={def ? recordLabel(def, row.original) : row.id}
+                value={choicesHeld(raw)}
+              />
+            );
           if (editable && field.type === 'TIMESTAMP')
             return <DateCell field={field} value={raw == null ? '' : String(raw).slice(0, 10)} />;
           if (editable && field.type === 'BOOLEAN')

@@ -135,3 +135,40 @@ describe('filterSql on a link', () => {
     ).toEqual(['secret:INVALID_FIELD']);
   });
 });
+
+describe('on a field that holds several choices', () => {
+  const tagged = [
+    field({ name: 'tags', type: 'ENUM', config: { options: ['a', 'b'], many: true } }),
+    field({ name: 'unlisted', type: 'ENUM', filterable: false, config: { options: ['a'], many: true } }),
+  ];
+  const sqlOf = (filter: FilterGroup['filters'][number]) => filterSql(group(filter), tagged);
+
+  it('asks whether the list holds a choice, any of some, or none, binding the names', () => {
+    const equals = sqlOf({ field_path: 'tags', operator: 'EQUALS', value: 'a' });
+    expect(equals.sql).toContain('jsonb_exists_any');
+    expect(equals.sql).not.toContain("'a'");
+    expect(equals.values).toContain('tags');
+    expect(equals.values).toContainEqual(['a']);
+
+    expect(sqlOf({ field_path: 'tags', operator: 'IN', values: ['a', 'b'] }).values).toContainEqual(['a', 'b']);
+    expect(sqlOf({ field_path: 'tags', operator: 'NOT_IN', values: ['a'] }).sql).toContain('NOT jsonb_exists_any');
+    expect(sqlOf({ field_path: 'tags', operator: 'IS_NULL' }).sql).toContain('jsonb_array_length');
+  });
+
+  it('counts a null among the values as holding no choice at all', () => {
+    const inOrEmpty = sqlOf({ field_path: 'tags', operator: 'IN', values: ['a', null] }).sql;
+    expect(inOrEmpty).toContain(' OR ');
+    expect(inOrEmpty).toContain('jsonb_array_length');
+  });
+
+  it('refuses operators that do not fit, values that are not text, and a field not marked filterable', () => {
+    expect(errorsOf(() => sqlOf({ field_path: 'tags', operator: 'CONTAINS', value: 'a' }))).toEqual(['tags:INVALID_FIELD']);
+    expect(errorsOf(() => sqlOf({ field_path: 'tags', operator: 'EQUALS', value: 3 }))).toEqual(['tags:INVALID_FIELD']);
+    expect(errorsOf(() => sqlOf({ field_path: 'tags', operator: 'IN', values: [] }))).toEqual(['tags:INVALID_FIELD']);
+    expect(errorsOf(() => sqlOf({ field_path: 'unlisted', operator: 'EQUALS', value: 'a' }))).toEqual(['unlisted:INVALID_FIELD']);
+  });
+
+  it('cannot be sorted', () => {
+    expect(errorsOf(() => orderSql({ field: 'tags', direction: 'ASC' }, tagged))).toEqual(['tags:INVALID_SORT_FIELD']);
+  });
+});

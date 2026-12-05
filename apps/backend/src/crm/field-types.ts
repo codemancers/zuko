@@ -9,6 +9,9 @@ import { parseId } from './ids';
 export const FIELD_TYPES = ['TEXT', 'EMAIL', 'NUMBER', 'BOOLEAN', 'TIMESTAMP', 'ENUM', 'LINK', 'USER', 'FILE'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
+/** The colours a choice can take, by name; the app decides how each looks. */
+export const CHOICE_COLORS = ['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
+
 export interface FieldDef {
   name: string;
   type: string;
@@ -29,6 +32,9 @@ export const MAX_FILES_PER_FIELD = 20;
 
 /** Whether a LINK, USER or FILE field holds several values. */
 export const holdsMany = (field: Pick<FieldDef, 'config'>): boolean => (field.config as { many?: unknown } | null)?.many === true;
+/** A choice field that holds several choices at once, stored as a list. */
+export const holdsSeveralChoices = (field: Pick<FieldDef, 'type' | 'config'>): boolean =>
+  field.type === 'ENUM' && holdsMany(field);
 
 export const enumOptions = (field: Pick<FieldDef, 'config'>): string[] => {
   const options = (field.config as { options?: unknown } | null)?.options;
@@ -64,6 +70,14 @@ function checkValue(field: FieldDef, value: unknown): { value: unknown } | { err
         : fail('INVALID_FIELD', `Field '${field.name}' must be an ISO 8601 timestamp`);
     }
     case 'ENUM':
+      if (holdsMany(field)) {
+        const options = enumOptions(field);
+        return Array.isArray(value) &&
+          value.length > 0 &&
+          value.every((v) => typeof v === 'string' && options.includes(v))
+          ? { value: [...new Set(value as string[])] }
+          : fail('INVALID_FIELD', `Field '${field.name}' must be a list of choices from: ${options.join(', ')}`);
+      }
       return typeof value === 'string' && enumOptions(field).includes(value)
         ? { value }
         : fail('INVALID_FIELD', `Field '${field.name}' must be one of: ${enumOptions(field).join(', ')}`);

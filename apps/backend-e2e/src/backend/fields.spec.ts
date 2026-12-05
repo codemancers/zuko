@@ -156,6 +156,157 @@ describe('what a link or user field may be set to', () => {
   });
 });
 
+describe('colours and descriptions', () => {
+  const get = async (name: string) =>
+    (ok(await owner.get(`${API}/objects/contact`)).fields as { name: string; config: Record<string, unknown> }[]).find((f) => f.name === name)!;
+
+  it('keeps a description, and colours for the choices that are listed', async () => {
+    const created = ok(
+      await owner.post(FIELDS, {
+        name: 'tier',
+        label: 'Tier',
+        type: 'ENUM',
+        config: {
+          options: ['big', 'small'],
+          colors: { big: 'red', small: 'blue', ghost: 'green' }, // there is no choice called ghost
+          description: ' How big the account is ',
+        },
+      }),
+      201,
+    );
+    expect(created.config).toEqual({
+      options: ['big', 'small'],
+      colors: { big: 'red', small: 'blue' },
+      description: 'How big the account is',
+    });
+    expect((await get('tier')).config).toEqual(created.config);
+  });
+
+  it('takes a description on a field of any type, and keeps what the type needs', async () => {
+    const manager = ok(
+      await owner.post(FIELDS, { name: 'manager', label: 'Manager', type: 'USER', config: { many: true, description: 'Who looks after it' } }),
+      201,
+    );
+    expect(manager.config).toEqual({ many: true, description: 'Who looks after it' });
+    const notes = ok(await owner.post(FIELDS, { name: 'remarks', label: 'Remarks', type: 'TEXT', config: { description: 'Anything else' } }), 201);
+    expect(notes.config).toEqual({ description: 'Anything else' });
+  });
+
+  it('refuses a colour that is not in the palette, and colours on a field that has no choices', async () => {
+    const odd = await owner.post(FIELDS, { name: 'odd', label: 'Odd', type: 'ENUM', config: { options: ['a'], colors: { a: 'mauve' } } });
+    expect(odd.status).toBe(400);
+    expect((await owner.patch(`${FIELDS}/tier`, { config: { colors: { big: 'mauve' } } })).status).toBe(400);
+    const text = await owner.patch(`${FIELDS}/remarks`, { config: { colors: { a: 'red' } } });
+    expect(text.status).toBe(400);
+    expect(text.data.errors?.[0]?.field ?? text.data.message).toMatch(/colors|colours/);
+  });
+
+  it('changes colours and the description, and drops the colour of a choice that goes', async () => {
+    expect(ok(await owner.patch(`${FIELDS}/tier`, { config: { colors: { big: 'green' } } })).config).toMatchObject({
+      options: ['big', 'small'],
+      colors: { big: 'green' }, // what was sent replaces what was there
+      description: 'How big the account is',
+    });
+    ok(await owner.patch(`${FIELDS}/tier`, { config: { colors: { big: 'green', small: 'pink' } } }));
+    const removed = ok(await owner.patch(`${FIELDS}/tier`, { config: { options: ['big', 'medium'] } }));
+    expect(removed.config).toMatchObject({ options: ['big', 'medium'], colors: { big: 'green' } });
+    expect(removed.config.colors).not.toHaveProperty('small');
+
+    expect(ok(await owner.patch(`${FIELDS}/tier`, { config: { description: 'Size of the account' } })).config.description).toBe('Size of the account');
+    expect(ok(await owner.patch(`${FIELDS}/tier`, { config: { description: '' } })).config).not.toHaveProperty('description');
+    expect(ok(await owner.patch(`${FIELDS}/manager`, { config: { description: 'Account manager' } })).config).toEqual({ many: true, description: 'Account manager' });
+  });
+
+  it('is for people who can manage the schema', async () => {
+    expect((await alice.patch(`${FIELDS}/tier`, { config: { description: 'Nope' } })).status).toBe(403);
+  });
+});
+
+describe('a choice field that holds several', () => {
+  const FILTER = `${RECORDS}/filter`;
+  const FACETS = `${RECORDS}/facets`;
+  const names = ['Mia', 'Noor', 'Omar', 'Pia'].map((n) => `${n}-${run}`);
+  const ids: Record<string, string> = {};
+  const found = async (filter: object) =>
+    (ok(await owner.post(FILTER, { filter_groups: [{ logical_operator: 'AND', filters: [{ field_path: 'first_name', operator: 'IN', values: names }, filter] }], pagination: { page_size: 100 } })).results as { properties: { first_name: string } }[])
+      .map((r) => r.properties.first_name.split('-')[0])
+      .sort();
+
+  beforeAll(async () => {
+    ok(await owner.post(FIELDS, { name: 'topics', label: 'Topics', type: 'ENUM', filterable: true, config: { options: ['sales', 'support', 'billing'], many: true } }), 201);
+    const make = async (name: string, topics?: string[]) => {
+      const record = ok(await owner.post(RECORDS, { properties: { first_name: name, ...(topics ? { topics } : {}) } }), 201);
+      ids[name] = record.id;
+    };
+    await make(names[0], ['sales', 'support']);
+    await make(names[1], ['support']);
+    await make(names[2], ['billing', 'sales', 'billing']); // a repeat is kept once
+    await make(names[3]); // none
+  }, 60_000);
+
+  it('stores a list, once each, and refuses a single value, an empty list or a choice that is not listed', async () => {
+    const stored = ok(await owner.get(`${RECORDS}/${ids[names[2]]}`));
+    expect(stored.properties.topics).toEqual(['billing', 'sales']);
+    for (const topics of ['sales', [], ['sales', 'other']]) {
+      expect((await owner.post(RECORDS, { properties: { first_name: `Bad-${run}`, topics } })).status).toBe(400);
+    }
+  });
+
+  it('finds records that hold a choice, any of some, or none', async () => {
+    const t = (operator: string, extra: object) => ({ field_path: 'topics', operator, ...extra });
+    expect(await found(t('EQUALS', { value: 'support' }))).toEqual(['Mia', 'Noor']);
+    expect(await found(t('IN', { values: ['billing', 'support'] }))).toEqual(['Mia', 'Noor', 'Omar']);
+    expect(await found(t('NOT_EQUALS', { value: 'sales' }))).toEqual(['Noor', 'Pia']); // no choice is among them
+    expect(await found(t('NOT_IN', { values: ['sales', 'billing'] }))).toEqual(['Noor', 'Pia']);
+    expect(await found(t('IS_NULL', {}))).toEqual(['Pia']);
+    expect(await found(t('IS_NOT_NULL', {}))).toEqual(['Mia', 'Noor', 'Omar']);
+    expect(await found(t('IN', { values: ['billing', null] }))).toEqual(['Omar', 'Pia']);
+    expect((await owner.post(FILTER, { filter_groups: [{ filters: [t('CONTAINS', { value: 's' })] }] })).status).toBe(400);
+  });
+
+  it('counts each choice once per record, and records with none as no value', async () => {
+    const only = { filter_groups: [{ filters: [{ field_path: 'first_name', operator: 'IN', values: names }] }] };
+    const counts = Object.fromEntries(
+      (ok(await owner.post(FACETS, { field: 'topics', ...only })).results as { value: string | null; count: number }[]).map((f) => [String(f.value), f.count]),
+    );
+    expect(counts).toEqual({ sales: 2, support: 2, billing: 1, null: 1 });
+  });
+
+  it('cannot be sorted or required to be unique', async () => {
+    expect((await owner.get(`${RECORDS}?sort=topics,asc`)).status).toBe(400);
+    const unique = await owner.post(FIELDS, { name: 'once', label: 'Once', type: 'ENUM', unique: true, config: { options: ['a'], many: true } });
+    expect(unique.status).toBe(400);
+  });
+
+  it('refuses to remove a choice that any record still holds, looking inside the lists', async () => {
+    const refused = await owner.patch(`${FIELDS}/topics`, { config: { options: ['sales', 'support'] } });
+    expect(refused.status).toBe(409);
+    expect(refused.data.message).toMatch(/billing/);
+    ok(await owner.patch(`${FIELDS}/topics`, { config: { options: ['sales', 'support', 'billing', 'other'], colors: { other: 'pink' } } }));
+  });
+
+  it('turns a single choice into several and back, but only while nobody holds more than one', async () => {
+    ok(await owner.post(FIELDS, { name: 'rank', label: 'Rank', type: 'ENUM', filterable: true, config: { options: ['gold', 'silver'] } }), 201);
+    const record = ok(await owner.post(RECORDS, { properties: { first_name: `Rank-${run}`, rank: 'gold' } }), 201);
+    expect(ok(await owner.patch(`${FIELDS}/rank`, { config: { many: true } })).config.many).toBe(true);
+    expect(ok(await owner.get(`${RECORDS}/${record.id}`)).properties.rank).toEqual(['gold']); // a list of one
+
+    ok(await owner.patch(`${RECORDS}/${record.id}`, { properties: { rank: ['gold', 'silver'] } }));
+    const crowded = await owner.patch(`${FIELDS}/rank`, { config: { many: false } });
+    expect(crowded.status).toBe(409);
+    expect(crowded.data.message).toMatch(/several choices/);
+
+    ok(await owner.patch(`${RECORDS}/${record.id}`, { properties: { rank: ['silver'] } }));
+    expect(ok(await owner.patch(`${FIELDS}/rank`, { config: { many: false } })).config.many).toBe(false);
+    expect(ok(await owner.get(`${RECORDS}/${record.id}`)).properties.rank).toBe('silver');
+  });
+
+  it('is only for a choice, link, member or file field', async () => {
+    ok(await owner.post(FIELDS, { name: 'plain', label: 'Plain', type: 'TEXT' }), 201);
+    expect((await owner.patch(`${FIELDS}/plain`, { config: { many: true } })).status).toBe(400);
+  });
+});
+
 describe('history of a record whose sensitive field was removed', () => {
   it('still keeps the field\'s value out of the history when the record is deleted', async () => {
     ok(await owner.post(FIELDS, { name: 'secret_note', label: 'Secret note', type: 'TEXT', sensitive: true }), 201);

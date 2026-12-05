@@ -4,11 +4,12 @@ import { Prisma } from '../generated/prisma/client';
 import type { RequestContext } from './context';
 import { AssociationsService, recordLabel } from './associations.service';
 import { parse, validationFailed } from './errors';
-import type { FieldDef } from './field-types';
+import { holdsSeveralChoices, type FieldDef } from './field-types';
 import { idField } from './ids';
 import { assertCan, resolveScopes, visibilitySql } from './permissions';
 import {
   OPERATORS,
+  choicesOf,
   filterSql,
   linkFieldsIn,
   linksFrom,
@@ -235,8 +236,11 @@ export class RecordsQueryService {
       }
       const column = resolveColumn(input.field, object.fields, 'filter');
       if ('code' in column) throw validationFailed([column]);
+      // A record that holds several choices counts under each; one that holds none counts as no value.
+      const several = holdsSeveralChoices(field);
       const values = await tx.$queryRaw<{ value: unknown; count: bigint }[]>(Prisma.sql`
-        SELECT ${column.expr} AS value, count(*) AS count FROM object_record r
+        SELECT ${several ? Prisma.sql`e.value` : column.expr} AS value, count(*) AS count FROM object_record r
+        ${several ? Prisma.sql`LEFT JOIN LATERAL jsonb_array_elements_text(${choicesOf(input.field)}) AS e(value) ON TRUE` : Prisma.empty}
         WHERE r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id}
           AND r."deleted_at" IS NULL AND ${visibilitySql(ctx, scopes, 'read')}
           AND ${filterSql(groups, object.fields, targets)}

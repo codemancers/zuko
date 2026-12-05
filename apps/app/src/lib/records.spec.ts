@@ -10,6 +10,7 @@ import {
   scopeBody,
   editFromField,
   fieldPatchBody,
+  fieldTypeLabel,
   keyFromLabel,
   newFieldBody,
   propertiesFromValues,
@@ -163,7 +164,8 @@ describe('newFieldBody', () => {
     required: false,
     unique: false,
     filterable: true,
-    options: '',
+    description: '',
+    choices: [],
   };
   it('trims the label and sends no config for a plain field', () => {
     expect(newFieldBody(base)).toEqual({
@@ -175,11 +177,34 @@ describe('newFieldBody', () => {
       filterable: true,
     });
   });
-  it('lists the choices once each, without blanks, for a choice field only', () => {
-    expect(newFieldBody({ ...base, type: 'ENUM', options: 'a\n\n b \na' }).config).toEqual({
+  it('lists the choices once each, without blanks, with their colours, for a choice field only', () => {
+    const choices = [
+      { name: 'a', color: 'red' },
+      { name: '', color: 'blue' },
+      { name: ' b ', color: '' },
+      { name: 'a', color: 'green' },
+    ];
+    expect(newFieldBody({ ...base, type: 'ENUM', choices }).config).toEqual({
       options: ['a', 'b'],
+      colors: { a: 'red' },
     });
-    expect(newFieldBody({ ...base, options: 'a' })).not.toHaveProperty('config');
+    expect(newFieldBody({ ...base, choices })).not.toHaveProperty('config');
+  });
+  it('says a choice field holds several, and then cannot be required to be unique', () => {
+    const choices = [{ name: 'a', color: '' }];
+    const several = newFieldBody({ ...base, type: 'ENUM', many: true, unique: true, choices });
+    expect(several.config).toEqual({ options: ['a'], colors: {}, many: true });
+    expect(several.unique).toBe(false);
+    expect(newFieldBody({ ...base, type: 'ENUM', many: false, choices }).config).toEqual({
+      options: ['a'],
+      colors: {},
+    });
+  });
+  it('sends the description, trimmed, for any field, and nothing when it is empty', () => {
+    expect(newFieldBody({ ...base, description: '  Where it came from ' }).config).toEqual({
+      description: 'Where it came from',
+    });
+    expect(newFieldBody({ ...base, description: '   ' })).not.toHaveProperty('config');
   });
 });
 
@@ -200,12 +225,48 @@ describe('fieldPatchBody', () => {
       required: true,
     });
   });
-  it('sends choices once each, and only for a choice field', () => {
-    expect(fieldPatchBody(stage, { ...editFromField(stage), options: 'a\n\nb\nc\nc' })).toEqual({
-      config: { options: ['a', 'b', 'c'] },
-    });
+  it('sends choices once each with their colours, and only for a choice field', () => {
+    const edit = editFromField(stage);
+    expect(
+      fieldPatchBody(stage, {
+        ...edit,
+        choices: [...edit.choices, { name: 'c', color: 'teal' }, { name: 'c', color: 'pink' }],
+      }),
+    ).toEqual({ config: { options: ['a', 'b', 'c'], colors: { c: 'teal' } } });
     const text = field('notes', 'TEXT');
-    expect(fieldPatchBody(text, { ...editFromField(text), options: 'x' })).toEqual({});
+    expect(
+      fieldPatchBody(text, { ...editFromField(text), choices: [{ name: 'x', color: '' }] }),
+    ).toEqual({});
+  });
+  it('sends colours alone when only a colour changed, and the new order when choices moved', () => {
+    const edit = editFromField(stage);
+    expect(
+      fieldPatchBody(stage, {
+        ...edit,
+        choices: [{ name: 'a', color: 'red' }, edit.choices[1]],
+      }),
+    ).toEqual({ config: { colors: { a: 'red' } } });
+    expect(
+      fieldPatchBody(stage, { ...edit, choices: [edit.choices[1], edit.choices[0]] }),
+    ).toEqual({ config: { options: ['b', 'a'], colors: {} } });
+  });
+  it('sends how many a choice field holds only when that changed', () => {
+    const one = editFromField(stage);
+    expect(fieldPatchBody(stage, { ...one, many: true })).toEqual({ config: { many: true } });
+    const several = field('tags', 'ENUM', { config: { options: ['a'], many: true } });
+    expect(fieldPatchBody(several, editFromField(several))).toEqual({});
+    expect(fieldPatchBody(several, { ...editFromField(several), many: false })).toEqual({
+      config: { many: false },
+    });
+  });
+  it('sends the description when it changes, and an empty one to remove it', () => {
+    const described = field('stage', 'ENUM', { config: { options: ['a'], description: 'Where it is' } });
+    expect(
+      fieldPatchBody(described, { ...editFromField(described), description: ' Where it stands ' }),
+    ).toEqual({ config: { description: 'Where it stands' } });
+    expect(fieldPatchBody(described, { ...editFromField(described), description: '' })).toEqual({
+      config: { description: '' },
+    });
   });
 });
 
@@ -444,5 +505,13 @@ describe('link filters in the URL', () => {
     expect(describeFilter([link], { field: 'campaigns', op: 'IN', value: '["7",null]' }, {}, { campaigns: { 7: 'Spring' } })).toBe(
       'Campaigns is any of Spring, (Blank)',
     );
+  });
+});
+
+describe('fieldTypeLabel', () => {
+  it('names the types plainly, a choice field the same whether it holds one or several', () => {
+    expect(fieldTypeLabel(field('stage', 'ENUM', { config: { options: ['a'] } }))).toBe('Choice');
+    expect(fieldTypeLabel(field('tags', 'ENUM', { config: { options: ['a'], many: true } }))).toBe('Choice');
+    expect(fieldTypeLabel(field('owner', 'USER'))).toBe('Member');
   });
 });

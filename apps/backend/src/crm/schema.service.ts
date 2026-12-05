@@ -9,7 +9,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { PrismaService, type TenantTransaction } from '../prisma/prisma.service';
 import type { RequestContext } from './context';
 import { conflict, notFound, parse, validationFailed } from './errors';
-import { FIELD_TYPES } from './field-types';
+import { CHOICE_COLORS, FIELD_TYPES } from './field-types';
 import { assertCan } from './permissions';
 
 /**
@@ -51,6 +51,10 @@ const createFieldBody = z.object({
       // LINK: the kind of record it points at. LINK and USER: whether it holds one or many.
       target: slug.optional(),
       many: z.boolean().optional(),
+      // ENUM: a colour for some of the options, by option.
+      colors: z.record(z.string(), z.enum(CHOICE_COLORS)).optional(),
+      // What the field is for, shown to whoever fills it in.
+      description: z.string().trim().max(500).optional(),
     })
     .optional(),
 });
@@ -63,7 +67,13 @@ const updateFieldBody = z
     required: z.boolean(),
     filterable: z.boolean(),
     config: z
-      .object({ options: z.array(z.string().min(1)).min(1), many: z.boolean() })
+      .object({
+        options: z.array(z.string().min(1)).min(1),
+        many: z.boolean(),
+        colors: z.record(z.string(), z.enum(CHOICE_COLORS)),
+        // An empty description removes it.
+        description: z.string().trim().max(500),
+      })
       .partial()
       .strict(),
   })
@@ -284,6 +294,15 @@ export class SchemaService {
   async addField(ctx: RequestContext, name: string, body: unknown) {
     assertCan(ctx, { object: ['manage'] }, 'change object fields');
     const input = parse(createFieldBody, body);
+    if (input.type === 'ENUM' && input.config?.many === true && input.unique) {
+      throw validationFailed([
+        {
+          field: 'unique',
+          code: 'INVALID_FIELD',
+          message: 'A field that holds several choices cannot require each value to be used once',
+        },
+      ]);
+    }
     if (input.type === 'ENUM' && !input.config?.options) {
       throw validationFailed([
         {
@@ -418,6 +437,21 @@ export class SchemaService {
         config = { many };
         filterable = false;
       }
+      // Colours belong to choices and a description to any field; neither replaces what a type needs.
+      const { colors, description } = input.config ?? {};
+      config = { ...config };
+      delete config['colors'];
+      delete config['description'];
+      // Only a choice field may hold several, and only when it says so; the other kinds say it themselves.
+      if (input.type === 'ENUM' ? config['many'] !== true : !['LINK', 'USER', 'FILE'].includes(input.type)) {
+        delete config['many'];
+      }
+      if (input.type === 'ENUM' && colors) {
+        const known = new Set(input.config?.options);
+        const kept = Object.fromEntries(Object.entries(colors).filter(([option]) => known.has(option)));
+        if (Object.keys(kept).length > 0) config['colors'] = kept;
+      }
+      if (description) config['description'] = description;
       const data = {
         label: input.label,
         required: input.required,
@@ -459,7 +493,12 @@ export class SchemaService {
         throw notFound(`Field '${fieldName}' does not exist on '${name}'`);
       }
 
-      const current = (field.config ?? {}) as { many?: boolean; link?: string; options?: string[] };
+      const current = (field.config ?? {}) as {
+        many?: boolean;
+        link?: string;
+        options?: string[];
+        colors?: Record<string, string>;
+      };
       let config: Record<string, unknown> | undefined;
       let filterable = input.filterable;
 
@@ -505,10 +544,14 @@ export class SchemaService {
           ]);
         }
         const kept = new Set(input.config.options);
+        // A field that holds several choices keeps a list, so what is in use is each choice in each list.
         const used = await tx.$queryRaw<{ value: string }[]>`
-          SELECT DISTINCT "properties"->>${fieldName} AS value FROM object_record
-          WHERE "organization_id" = ${ctx.organizationId} AND "object_type_id" = ${object.id} AND "deleted_at" IS NULL
-            AND "properties"->>${fieldName} IS NOT NULL`;
+          SELECT DISTINCT e.value FROM object_record r,
+            jsonb_array_elements_text(CASE jsonb_typeof(r."properties"->${fieldName})
+              WHEN 'array' THEN r."properties"->${fieldName}
+              WHEN 'string' THEN jsonb_build_array(r."properties"->${fieldName})
+              ELSE '[]'::jsonb END) AS e(value)
+          WHERE r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id} AND r."deleted_at" IS NULL`;
         const stranded = used.map((row) => row.value).filter((value) => !kept.has(value));
         if (stranded.length > 0) {
           throw conflict(
@@ -519,16 +562,25 @@ export class SchemaService {
       }
 
       if (input.config?.many !== undefined) {
-        if (field.type !== 'LINK' && field.type !== 'USER' && field.type !== 'FILE') {
+        if (field.type !== 'LINK' && field.type !== 'USER' && field.type !== 'FILE' && field.type !== 'ENUM') {
           throw validationFailed([
             {
               field: 'config.many',
               code: 'INVALID_FIELD',
-              message: `Only a link, user or file field holds one or many, and '${fieldName}' is ${field.type}`,
+              message: `Only a choice, link, member or file field holds one or many, and '${fieldName}' is ${field.type}`,
             },
           ]);
         }
         const many = input.config.many;
+        if (field.type === 'ENUM' && many && field.isUnique) {
+          throw validationFailed([
+            {
+              field: 'config.many',
+              code: 'INVALID_FIELD',
+              message: `'${fieldName}' requires each value to be used once, which a field holding several choices cannot`,
+            },
+          ]);
+        }
         if ((current.many === true) !== many) {
           if (field.type === 'FILE') {
             // Attachments are rows, so one becomes many with nothing to move. Many becomes one only if no record holds several.
@@ -553,11 +605,12 @@ export class SchemaService {
               data: { many },
             });
           } else if (many) {
-            // One member becomes a list of one.
+            // One member or choice becomes a list of one.
             await tx.$executeRaw`
               UPDATE object_record SET "properties" = jsonb_set("properties", ARRAY[${fieldName}], jsonb_build_array("properties"->${fieldName}))
               WHERE "organization_id" = ${ctx.organizationId} AND "object_type_id" = ${object.id} AND jsonb_typeof("properties"->${fieldName}) = 'string'`;
-            filterable = false;
+            // A list of members cannot be searched; a list of choices can.
+            if (field.type === 'USER') filterable = false;
           } else {
             const crowded = await tx.$queryRaw<{ n: bigint }[]>`
               SELECT count(*) AS n FROM object_record
@@ -566,7 +619,7 @@ export class SchemaService {
             const n = Number(crowded[0]?.n ?? 0);
             if (n > 0) {
               throw conflict(
-                `${n} records have several members here; keep one on each before allowing only one`,
+                `${n} records have several ${field.type === 'ENUM' ? 'choices' : 'members'} here; keep one on each before allowing only one`,
               );
             }
             await tx.$executeRaw`
@@ -596,6 +649,34 @@ export class SchemaService {
             `${missing[0].n} records have no ${field.label}; fill it in before making it required`,
           );
         }
+      }
+
+      const colorsIn = input.config?.colors;
+      const descriptionIn = input.config?.description;
+      if (colorsIn !== undefined && field.type !== 'ENUM') {
+        throw validationFailed([
+          {
+            field: 'config.colors',
+            code: 'INVALID_FIELD',
+            message: `Only a choice field has colours, and '${fieldName}' is ${field.type}`,
+          },
+        ]);
+      }
+      // Colours follow the choices: one for a choice that was removed goes with it.
+      if (colorsIn !== undefined || descriptionIn !== undefined || (config && current.colors)) {
+        const next: Record<string, unknown> = { ...(config ?? current) };
+        if (field.type === 'ENUM') {
+          const known = new Set((next['options'] as string[] | undefined) ?? []);
+          const colors = colorsIn ?? (next['colors'] as Record<string, string> | undefined) ?? {};
+          const kept = Object.fromEntries(Object.entries(colors).filter(([option]) => known.has(option)));
+          if (Object.keys(kept).length > 0) next['colors'] = kept;
+          else delete next['colors'];
+        }
+        if (descriptionIn !== undefined) {
+          if (descriptionIn) next['description'] = descriptionIn;
+          else delete next['description'];
+        }
+        config = next;
       }
 
       const updated = await tx.fieldDefinition.update({
