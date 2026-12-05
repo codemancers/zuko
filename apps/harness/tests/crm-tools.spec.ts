@@ -436,6 +436,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('CRM tool integration', () => {
       );
     expect(await ids('task', [{ field_path: 'team_id', operator: 'IN', values: [null] }])).toContain(task.id);
 
+    // Counted per person: workload, with names, and the records with nobody as a null value.
+    const perPerson = (await countBy.execute!({ object: 'task', field: 'assignee', filter_groups: [] } as never, ctx)) as {
+      results: { value: string | null; label: string | null; count: number }[];
+    };
+    expect(perPerson.results.find((r) => r.value === userId)).toMatchObject({ label: expect.any(String), count: 1 });
+    expect(perPerson.results.find((r) => r.value === null)?.count).toBeGreaterThanOrEqual(1);
+
     // A company, found by the contacts that link to it: the link read the other way.
     const company = await create.execute!({ object: 'company', properties: { name: `Reverse ${run}` } }, ctx);
     const other = await create.execute!({ object: 'company', properties: { name: `Unlinked ${run}` } }, ctx);

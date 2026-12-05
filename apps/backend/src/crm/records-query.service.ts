@@ -91,6 +91,9 @@ function parseSortParam(raw: string | undefined) {
   return parse(sort, { field, direction });
 }
 
+/** Columns that can be counted by member: who is assigned, owns, made or last changed a record. */
+const MEMBER_FACETS = ['assignee', 'owner_id', 'created_by', 'updated_by'];
+
 @Injectable()
 export class RecordsQueryService {
   constructor(
@@ -235,6 +238,41 @@ export class RecordsQueryService {
     };
   }
 
+  /**
+   * How many of the matching records each member has, by who is assigned (any role), owns, made
+   * or last changed them. A record nobody is assigned to counts as no value; one with several
+   * assignees counts under each. Members come back with their names as `label`.
+   */
+  private async memberFacets(tx: TenantTransaction, column: string, visible: Prisma.Sql) {
+    const counts =
+      column === 'assignee'
+        ? await tx.$queryRaw<{ id: bigint | null; count: bigint }[]>(Prisma.sql`
+            SELECT a."user_id" AS id, count(*) AS count FROM object_record r
+            LEFT JOIN LATERAL (
+              SELECT ra."user_id" FROM record_assignment ra
+              WHERE ra."organization_id" = r."organization_id" AND ra."record_id" = r."id"
+            ) a ON TRUE
+            WHERE ${visible}
+            GROUP BY 1 ORDER BY count DESC, id ASC NULLS FIRST LIMIT 1001`)
+        : await tx.$queryRaw<{ id: bigint | null; count: bigint }[]>(Prisma.sql`
+            SELECT ${Prisma.raw(`r."${column}"`)} AS id, count(*) AS count FROM object_record r
+            WHERE ${visible}
+            GROUP BY 1 ORDER BY count DESC, id ASC NULLS FIRST LIMIT 1001`);
+    const users = await tx.user.findMany({
+      where: { id: { in: counts.flatMap((entry) => (entry.id === null ? [] : [entry.id])) } },
+      select: { id: true, name: true },
+    });
+    const names = new Map(users.map((user) => [user.id, user.name]));
+    return {
+      results: counts.slice(0, 1000).map((entry) => ({
+        value: entry.id === null ? null : String(entry.id),
+        label: entry.id === null ? null : (names.get(entry.id) ?? String(entry.id)),
+        count: Number(entry.count),
+      })),
+      truncated: counts.length > 1000,
+    };
+  }
+
   /** Distinct values/counts over the complete visible result set, for header checklists. */
   async facets(ctx: RequestContext, objectName: string, body: unknown) {
     const input = parse(filterBody.extend({ field: z.string().min(1) }), body);
@@ -242,10 +280,11 @@ export class RecordsQueryService {
     return this.records.tenant(ctx, async (tx) => {
       const object = await this.schema.loadObject(tx, ctx, objectName);
       // The other side of a link has no field of its own to name: it is `reverse:<kind of link>`.
+      const member = MEMBER_FACETS.includes(input.field);
       const field = input.field.startsWith(REVERSE_PREFIX)
         ? ({ name: input.field, type: 'LINK', sensitive: false, config: {} } as unknown as FieldDef)
         : object.fields.find((candidate) => candidate.name === input.field);
-      if (!field || field.sensitive) {
+      if (!member && (!field || field.sensitive)) {
         throw validationFailed([
           {
             field: input.field,
@@ -257,19 +296,15 @@ export class RecordsQueryService {
       const groups = input.filter_groups as FilterGroup[];
       const scopes = await resolveScopes(tx, ctx, object.id, 'read');
       const targets = await this.linkTargets(tx, ctx, object, groups);
-      if (field.type === 'LINK') {
-        return this.linkFacets(
-          tx,
-          ctx,
-          object,
-          field,
-          Prisma.sql`r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id}
-            AND r."deleted_at" IS NULL AND ${visibilitySql(ctx, scopes, 'read')}
-            AND ${filterSql(groups, object.fields, targets)}
-            AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}
-            AND ${ownedSql(input.owned_by === 'me' ? ctx.userId : input.owned_by)}`,
-        );
-      }
+      // The records the caller may see that match every filter: what is counted, whichever field.
+      const visible = Prisma.sql`r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id}
+        AND r."deleted_at" IS NULL AND ${visibilitySql(ctx, scopes, 'read')}
+        AND ${filterSql(groups, object.fields, targets)}
+        AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}
+        AND ${ownedSql(input.owned_by === 'me' ? ctx.userId : input.owned_by)}`;
+      if (member) return this.memberFacets(tx, input.field, visible);
+      if (!field) return { results: [], truncated: false }; // unreachable: only a member field may be missing
+      if (field.type === 'LINK') return this.linkFacets(tx, ctx, object, field, visible);
       // A record that holds several choices or members counts under each; one that holds none counts as no value.
       const several = holdsSeveralChoices(field) || holdsSeveralMembers(field);
       if (field.type === 'FILE') {
@@ -285,11 +320,7 @@ export class RecordsQueryService {
       const values = await tx.$queryRaw<{ value: unknown; count: bigint }[]>(Prisma.sql`
         SELECT ${several ? Prisma.sql`e.value` : column.expr} AS value, count(*) AS count FROM object_record r
         ${several ? Prisma.sql`LEFT JOIN LATERAL jsonb_array_elements_text(${choicesOf(input.field)}) AS e(value) ON TRUE` : Prisma.empty}
-        WHERE r."organization_id" = ${ctx.organizationId} AND r."object_type_id" = ${object.id}
-          AND r."deleted_at" IS NULL AND ${visibilitySql(ctx, scopes, 'read')}
-          AND ${filterSql(groups, object.fields, targets)}
-          AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}
-            AND ${ownedSql(input.owned_by === 'me' ? ctx.userId : input.owned_by)}
+        WHERE ${visible}
         GROUP BY 1 ORDER BY count DESC, value ASC NULLS FIRST LIMIT 1001`);
       return {
         results: values.slice(0, 1000).map((entry) => ({
