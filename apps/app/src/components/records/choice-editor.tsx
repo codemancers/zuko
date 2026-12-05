@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
+import { GripVertical, Plus, X } from 'lucide-react';
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -95,7 +95,7 @@ function ColorPicker({
 
 /**
  * The choices of a choice field, one row each: its name, then its colour on the right, then a way
- * to take it out. Rows move up and down, so the order is the order the choices are offered in.
+ * to take it out. Rows are dragged by their handle, or moved with the arrow keys, so the order is the order the choices are offered in.
  */
 export function ChoiceEditor({
   choices,
@@ -110,6 +110,15 @@ export function ChoiceEditor({
 }) {
   const list = useRef<HTMLUListElement>(null);
   const [added, setAdded] = useState(0);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const [focusAt, setFocusAt] = useState<number | null>(null);
+  // After a row moves by keyboard, the cursor follows it.
+  useEffect(() => {
+    if (focusAt === null) return;
+    list.current?.querySelectorAll<HTMLButtonElement>('[data-handle]')[focusAt]?.focus();
+    setFocusAt(null);
+  }, [focusAt]);
   // A new row takes the cursor, so choices can be typed one after another.
   useEffect(() => {
     if (added > 0) list.current?.querySelector<HTMLInputElement>('li:last-child input')?.focus();
@@ -117,9 +126,10 @@ export function ChoiceEditor({
 
   const set = (index: number, changes: Partial<Choice>) =>
     onChange(choices.map((choice, at) => (at === index ? { ...choice, ...changes } : choice)));
-  const move = (index: number, by: -1 | 1) => {
+  const move = (from: number, to: number) => {
     const next = [...choices];
-    [next[index], next[index + by]] = [next[index + by], next[index]];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
     onChange(next);
   };
   const add = () => {
@@ -131,29 +141,53 @@ export function ChoiceEditor({
     <div className="space-y-1">
       <ul ref={list} id={id} className="space-y-1.5">
         {choices.map((choice, index) => (
-          <li key={index} className="flex items-center gap-1">
-            <div className="flex flex-col">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Move ${choice.name || 'choice'} up`}
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-              >
-                <ArrowUp aria-hidden />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Move ${choice.name || 'choice'} down`}
-                disabled={index === choices.length - 1}
-                onClick={() => move(index, 1)}
-              >
-                <ArrowDown aria-hidden />
-              </Button>
-            </div>
+          <li
+            key={index}
+            className={cn(
+              'flex items-center gap-1 rounded-md',
+              dragging === index && 'opacity-40',
+              over === index && dragging !== null && dragging !== index && 'ring-2 ring-ring/60',
+            )}
+            onDragOver={(event) => {
+              if (dragging === null) return;
+              event.preventDefault();
+              setOver(index);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (dragging !== null && dragging !== index) move(dragging, index);
+              setDragging(null);
+              setOver(null);
+            }}
+          >
+            <button
+              type="button"
+              draggable
+              aria-label={`Move ${choice.name || 'choice'}: drag, or press the up and down arrow keys`}
+              title="Drag to reorder"
+              data-handle
+              className="flex h-8 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing"
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                const row = event.currentTarget.closest('li');
+                if (row) event.dataTransfer.setDragImage(row, 16, 16);
+                setDragging(index);
+              }}
+              onDragEnd={() => {
+                setDragging(null);
+                setOver(null);
+              }}
+              onKeyDown={(event) => {
+                const by = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+                if (!by) return;
+                event.preventDefault();
+                if (index + by < 0 || index + by >= choices.length) return;
+                move(index, index + by);
+                setFocusAt(index + by);
+              }}
+            >
+              <GripVertical className="size-4" aria-hidden />
+            </button>
             <Input
               aria-label={`Choice ${index + 1}`}
               placeholder="Type an option name"
