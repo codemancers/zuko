@@ -935,7 +935,10 @@ export function RecordsView({
               object={def.name}
               recordId={row.id}
               members={people.members}
-              onChanged={invalidateRecords}
+              onChanged={() => {
+                invalidateRecords();
+                setReload((n) => n + 1); // the row is fetched again, so the cell shows who is on it now
+              }}
             />
           ),
         }) as SheetColumnDef<RecordRow>,

@@ -135,18 +135,6 @@ export function RecordAssignees({
       {available.length > 0 && (
         <div className="flex gap-2">
           <NativeSelect
-            aria-label="Role for the new assignee"
-            className={compact ? `${COMPACT_SELECT} order-last mr-8` : 'w-36 shrink-0'}
-            value={role}
-            onChange={(event) => setRole(event.target.value as AssignmentRole)}
-          >
-            {ASSIGNMENT_ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABELS[r]}
-              </option>
-            ))}
-          </NativeSelect>
-          <NativeSelect
             aria-label="Assign a member"
             className={compact ? 'h-7 text-xs md:text-xs' : undefined}
             value=""
@@ -157,6 +145,18 @@ export function RecordAssignees({
             {available.map((m) => (
               <option key={m.value} value={m.value}>
                 {m.label}
+              </option>
+            ))}
+          </NativeSelect>
+          <NativeSelect
+            aria-label="Role for the new assignee"
+            className={compact ? `${COMPACT_SELECT}${assigned.length > 0 ? ' mr-8' : ''}` : 'w-36 shrink-0'}
+            value={role}
+            onChange={(event) => setRole(event.target.value as AssignmentRole)}
+          >
+            {ASSIGNMENT_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABELS[r]}
               </option>
             ))}
           </NativeSelect>
