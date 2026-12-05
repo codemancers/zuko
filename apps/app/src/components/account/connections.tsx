@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSheet, type SheetFeatures, type SheetColumnDef } from '@codemancers/sheets';
 import { Sheet, SheetActionsCell, SheetTextCell } from '@codemancers/sheets/ui';
 import { createColumnHelper } from '@tanstack/react-table';
@@ -10,6 +10,13 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { describeScopes } from '@/lib/oauth-scopes';
+import { useSheetLayout } from '@/lib/use-sheet-layout';
+import {
+  ACTIONS_COLUMN,
+  actionsColumnOptions,
+  HIDE_FIXED_IN_COLUMNS_MENU,
+} from '@/lib/sheet-layout';
+import { ResetLayoutButton } from '@/components/sheet-layout-reset';
 
 export type Connection = {
   id: string;
@@ -103,6 +110,7 @@ export function Connections({ mcpUrl }: { mcpUrl: string }) {
       }) as SheetColumnDef<Connection>,
       col.display({
         id: 'actions',
+        ...actionsColumnOptions,
         header: 'Actions',
         size: 320,
         enableSorting: false,
@@ -150,12 +158,16 @@ export function Connections({ mcpUrl }: { mcpUrl: string }) {
     ],
     [busy, confirming, disconnect],
   );
+  const layout = useSheetLayout('account-connections', ACTIONS_COLUMN);
   const sheet = useSheet({
     columns,
     data: connections,
     getRowId: (row) => row.id,
     manualSorting: true,
+    ...layout.options,
   });
+  const { bind: bindLayout } = layout;
+  useEffect(() => bindLayout(sheet.table), [bindLayout, sheet.table]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -177,11 +189,20 @@ export function Connections({ mcpUrl }: { mcpUrl: string }) {
           )}
         </div>
       )}
+      {layout.own && (
+        <div className="flex justify-end px-4 pb-2 sm:px-6">
+          <ResetLayoutButton layout={layout} />
+        </div>
+      )}
       <div className="min-h-0 flex-1 border-t">
         <Sheet
           instance={sheet}
           rowHeight={44}
-          isLoading={connectionsQuery.isPending}
+          isLoading={connectionsQuery.isPending || !layout.ready}
+          enableColumnOrdering
+          enableColumnHiding
+          enableColumnPinning
+          className={HIDE_FIXED_IN_COLUMNS_MENU}
           emptyState={
             connectionsQuery.isError ? (
               'Connected apps could not be loaded.'

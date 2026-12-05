@@ -23,6 +23,7 @@ import {
   type SheetLabels,
 } from '@codemancers/sheets/ui';
 import type { SheetFeatures, SheetInstance } from '@codemancers/sheets';
+import { HIDE_FIXED_IN_COLUMNS_MENU } from '@/lib/sheet-layout';
 
 const ROW_NUMBER_WIDTH = 40;
 const DEFAULT_ROW_HEIGHT = 32;
@@ -230,6 +231,7 @@ export function VirtualSheet<TData extends RowData>({
         role="table"
         style={columns}
         className={[
+          HIDE_FIXED_IN_COLUMNS_MENU,
           'flex h-full w-full scroll-ps-(--sheet-pinned-width) flex-col overflow-auto bg-sheet-bg has-[[data-pinned]:focus-within]:scroll-ps-0 text-sm text-sheet-fg dark:bg-sheet-bg-dark dark:text-sheet-fg-dark',
           className,
         ]
@@ -242,8 +244,13 @@ export function VirtualSheet<TData extends RowData>({
           enableColumnPinning={enableColumnPinning}
           enableColumnHiding={enableColumnHiding}
         />
-        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- As above. */}
-        <div role="rowgroup" aria-busy={isLoading || undefined} className="flex w-max min-w-full flex-col">
+        {/* oxlint-disable jsx-a11y/prefer-tag-over-role -- As above. */}
+        <div
+          role="rowgroup"
+          aria-busy={isLoading || undefined}
+          className="flex w-max min-w-full flex-col"
+        >
+          {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
           {isLoading ? (
             <SheetLoading columnCount={leafColumns.length} rowHeight={rowHeight} />
           ) : rows.length === 0 ? (
@@ -266,11 +273,13 @@ export function VirtualSheet<TData extends RowData>({
           ) : (
             <>
               {/* Rows sit at their place in the whole list, so the ones drawn need not be next to each other. */}
-              <div style={{
+              <div
+                style={{
                   height: virtualizer.getTotalSize(),
                   position: 'relative',
                   minWidth: 'var(--sheet-total)',
-                }}>
+                }}
+              >
                 {items.map((item) => {
                   const row = rows[item.index];
                   if (!row) return null;

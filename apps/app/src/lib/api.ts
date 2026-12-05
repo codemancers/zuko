@@ -47,5 +47,7 @@ export async function api<T>(path: string, { json, headers, ...init }: Init = {}
       body?.errors,
     );
   }
+  // A 204 (a delete, a reset) has no body to parse.
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }

@@ -16,13 +16,7 @@ import {
   type SortingState,
   type Updater,
 } from '@tanstack/react-table';
-import {
-  AlertCircle,
-  LoaderCircle,
-  Plus,
-  RefreshCw,
-  Settings,
-} from 'lucide-react';
+import { AlertCircle, LoaderCircle, Plus, RefreshCw, Settings } from 'lucide-react';
 import { AddFieldDrawer } from '@/components/records/add-field-drawer';
 import { FieldSettingsDrawer } from '@/components/records/fields-drawer';
 import {
@@ -36,11 +30,7 @@ import {
   type SheetColumnDef,
   type SheetFeatures,
 } from '@codemancers/sheets';
-import {
-  SheetEditableTextCell,
-  SheetPrimaryCell,
-  SheetTextCell,
-} from '@codemancers/sheets/ui';
+import { SheetEditableTextCell, SheetPrimaryCell, SheetTextCell } from '@codemancers/sheets/ui';
 import { FilterChips } from '@/components/records/filters';
 import { RecordForm } from '@/components/records/record-form';
 import { VirtualSheet } from '@/components/records/virtual-sheet';
@@ -54,6 +44,8 @@ import { FileCell } from '@/components/records/file-cell';
 import { RecordFiles } from '@/components/records/record-files';
 import { ENRICHABLE_OBJECTS, RecordEnrichment } from '@/components/records/record-enrichment';
 import { filesOf } from '@/lib/files';
+import { useSheetLayout } from '@/lib/use-sheet-layout';
+import { ResetLayoutButton } from '@/components/sheet-layout-reset';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -117,6 +109,8 @@ const INCLUDES = ['associations', 'assignments'];
 const NO_PEOPLE: { members: Option[]; teams: Option[] } = { members: [], teams: [] };
 // The row being typed into when adding: it is not a record yet.
 const NO_COLUMN_FILTERS: ColumnFiltersState = [];
+/** Columns that are controls, not data: never hidden, pinned or sized, so a layout never holds them. */
+const FIXED_COLUMNS = ['add_field'] as const;
 const col = createColumnHelper<SheetFeatures, RecordRow>();
 
 type Definition = { object: string; def?: ObjectDef; problem?: string };
@@ -127,7 +121,9 @@ type Pages = InfiniteData<Page, number>;
 
 /** Change the rows held, wherever they are in the pages (the sheet holds the pages, not a list). */
 const mapRows = (data: Pages | undefined, change: (rows: RecordRow[]) => RecordRow[]) =>
-  data ? { ...data, pages: data.pages.map((page) => ({ ...page, rows: change(page.rows) })) } : data;
+  data
+    ? { ...data, pages: data.pages.map((page) => ({ ...page, rows: change(page.rows) })) }
+    : data;
 
 /** What a cell edits in place: every kind of field that is not read-only. */
 const inPlace = (field: FieldDef) =>
@@ -449,7 +445,12 @@ export function RecordsView({
     return pages.flatMap((page) => page.rows).filter((r) => !seen.has(r.id) && !!seen.add(r.id));
   }, [pages]);
   const loaded: Loaded | undefined = recordsQuery.error
-    ? { query, rows: pages ? rows : undefined, total: pages?.[pages.length - 1]?.total, problem: messageOf(recordsQuery.error) }
+    ? {
+        query,
+        rows: pages ? rows : undefined,
+        total: pages?.[pages.length - 1]?.total,
+        problem: messageOf(recordsQuery.error),
+      }
     : pages
       ? { query: pages[0].query, rows, total: pages[pages.length - 1].total }
       : undefined;
@@ -467,7 +468,8 @@ export function RecordsView({
   }, [reload, refetchRecords]);
   // No more is asked for after a page failed (the error is shown, with Try again), nor while
   // the pages held are being fetched again: either would repeat the request on every render.
-  const canLoadMore = hasNextPage && !recordsQuery.isError && !(recordsQuery.isFetching && !isFetchingNextPage);
+  const canLoadMore =
+    hasNextPage && !recordsQuery.isError && !(recordsQuery.isFetching && !isFetchingNextPage);
 
   // How many records there are with and without "Yours", under the same search and filters.
   // Two `useQuery` calls, not `useQueries`: `useQueries` matches observers by query key, so when
@@ -487,9 +489,7 @@ export function RecordsView({
     ],
     enabled:
       !!def &&
-      (which === 'all' ||
-        (which === 'mine' && !!userId) ||
-        (which === 'assigned' && assignedView)),
+      (which === 'all' || (which === 'mine' && !!userId) || (which === 'assigned' && assignedView)),
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }: { signal: AbortSignal }) =>
       (
@@ -825,25 +825,23 @@ export function RecordsView({
           ? def?.fields.find((f) => f.name === kind.field && headerFilterKind(f) === 'values')
           : undefined;
       // An accessor column, since TanStack only filters columns that read a value.
-      return (
-        col.accessor((row) => row.associations?.[kind.name], {
-          id: linkField ? linkField.name : `link:${kind.name}`,
-          header: kind.label,
-          size: 240,
-          enableSorting: false,
-          enableColumnFilter: !!linkField,
-          filterFn:
-            linkField && readyFacets.split('\n').includes(linkField.name) ? valuesFilter : undefined,
-          cell: ({ row }) => (
-              <LinkCell
-                kind={kind}
-                linked={row.original.associations?.[kind.name] ?? []}
-                rowLabel={def ? recordLabel(def, row.original) : row.id}
-                onChange={(record, action) => changeLink(row.id, kind.name, record, action)}
-              />
-            ),
-        }) as SheetColumnDef<RecordRow>
-      );
+      return col.accessor((row) => row.associations?.[kind.name], {
+        id: linkField ? linkField.name : `link:${kind.name}`,
+        header: kind.label,
+        size: 240,
+        enableSorting: false,
+        enableColumnFilter: !!linkField,
+        filterFn:
+          linkField && readyFacets.split('\n').includes(linkField.name) ? valuesFilter : undefined,
+        cell: ({ row }) => (
+          <LinkCell
+            kind={kind}
+            linked={row.original.associations?.[kind.name] ?? []}
+            rowLabel={def ? recordLabel(def, row.original) : row.id}
+            onChange={(record, action) => changeLink(row.id, kind.name, record, action)}
+          />
+        ),
+      }) as SheetColumnDef<RecordRow>;
     });
     fieldColumns.push(...linkColumns);
     // Who is working on each record. Changed in the drawer, with each one's role.
@@ -855,12 +853,12 @@ export function RecordsView({
           size: 220,
           enableSorting: false,
           cell: ({ row }) => (
-              <AssigneesCell
-                assignments={row.original.assignments ?? []}
-                rowLabel={def ? recordLabel(def, row.original) : row.id}
-                onOpen={() => openRow(row.id)}
-              />
-            ),
+            <AssigneesCell
+              assignments={row.original.assignments ?? []}
+              rowLabel={def ? recordLabel(def, row.original) : row.id}
+              onOpen={() => openRow(row.id)}
+            />
+          ),
         }) as SheetColumnDef<RecordRow>,
       );
     }
@@ -876,12 +874,12 @@ export function RecordsView({
           size: 170,
           enableSorting: false,
           cell: ({ row }) => (
-              <PickCell
-                label={column.header}
-                value={row.original[column.key] ?? ''}
-                options={column.options}
-              />
-            ),
+            <PickCell
+              label={column.header}
+              value={row.original[column.key] ?? ''}
+              options={column.options}
+            />
+          ),
         }) as SheetColumnDef<RecordRow>,
     );
     fieldColumns.push(...ownership);
@@ -890,7 +888,12 @@ export function RecordsView({
     const addField = col.display({
       id: 'add_field',
       size: 48,
+      // A control, not data: always the last column, and not something to hide, pin, move or stretch.
       enableSorting: false,
+      enableHiding: false,
+      enablePinning: false,
+      enableResizing: false,
+      meta: { enableColumnOrdering: false },
       header: () => (
         <button
           type="button"
@@ -952,6 +955,8 @@ export function RecordsView({
     () => (sort ? [{ id: sort.field, desc: sort.direction === 'desc' }] : []),
     [sort],
   );
+  // How this person laid the sheet out (column order, hidden and pinned columns, widths), per object.
+  const layout = useSheetLayout(`records:${object}`, FIXED_COLUMNS);
   const sheet = useSheet({
     columns,
     data: rows,
@@ -963,7 +968,11 @@ export function RecordsView({
     meta: { headerFacets },
     facetedUniqueValues: getHeaderFacets,
     onColumnFiltersChange: setColumnFilters,
+    onColumnOrderChange: layout.options.onColumnOrderChange,
+    onColumnVisibilityChange: layout.options.onColumnVisibilityChange,
+    onColumnPinningChange: layout.options.onColumnPinningChange,
     state: {
+      ...layout.options.state,
       sorting,
       // The sheet shows its own "No rows match the filters" whenever it has column filters and no
       // rows. We show our blank slate instead, so it is told there are none then; the filters
@@ -978,6 +987,9 @@ export function RecordsView({
       });
     },
   });
+
+  const { bind: bindLayout } = layout;
+  useEffect(() => bindLayout(sheet.table), [bindLayout, sheet.table]);
 
   if (definition === null || (definition.object !== object && !definition.problem)) {
     return (
@@ -1289,9 +1301,12 @@ export function RecordsView({
             </div>
           </div>
         </div>
-        <Button onClick={openCreate} className="shrink-0">
-          <Plus aria-hidden /> Add {label}
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <ResetLayoutButton layout={layout} />
+          <Button onClick={openCreate}>
+            <Plus aria-hidden /> Add {label}
+          </Button>
+        </div>
       </div>
       {search && (
         <div className="flex shrink-0 items-center gap-2 px-4 pb-3 text-sm text-muted-foreground sm:px-6">
@@ -1380,7 +1395,7 @@ export function RecordsView({
           resetKey={query}
           loadingMore={isFetchingNextPage}
           onLoadMore={loadMore}
-          isLoading={!loaded?.rows && !loaded?.problem}
+          isLoading={(!loaded?.rows && !loaded?.problem) || !layout.ready}
           emptyState={emptyState}
           onAddRow={openCreate}
           labels={{

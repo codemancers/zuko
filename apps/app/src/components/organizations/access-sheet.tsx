@@ -2,16 +2,29 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { objectListQuery, type ObjectSummary } from '@/lib/queries';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createColumnHelper } from '@tanstack/react-table';
 import { AlertCircle, RotateCcw } from 'lucide-react';
-import { useCellStatus, useRowChanges, useSheet, type SheetFeatures, type SheetColumnDef } from '@codemancers/sheets';
+import {
+  useCellStatus,
+  useRowChanges,
+  useSheet,
+  type SheetFeatures,
+  type SheetColumnDef,
+} from '@codemancers/sheets';
 import { Sheet, SheetActionsCell, SheetTextCell } from '@codemancers/sheets/ui';
 import { PickCell } from '@/components/records/pick-cell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { api, ApiError } from '@/lib/api';
+import { useSheetLayout } from '@/lib/use-sheet-layout';
+import {
+  ACTIONS_COLUMN,
+  actionsColumnOptions,
+  HIDE_FIXED_IN_COLUMNS_MENU,
+} from '@/lib/sheet-layout';
+import { ResetLayoutButton } from '@/components/sheet-layout-reset';
 
 type Scope = 'OWN' | 'OWN_AND_REPORTS' | 'TEAM' | 'ALL';
 type Access = {
@@ -164,6 +177,7 @@ export function AccessSheet() {
         header: 'Actions',
         size: 120,
         enableSorting: false,
+        ...actionsColumnOptions,
         cell: ({ row }) =>
           roles.some((role) => override(role, row.original.object)) ? (
             <SheetActionsCell className="py-1!">
@@ -183,6 +197,7 @@ export function AccessSheet() {
     [roles, access],
   );
 
+  const layout = useSheetLayout('org-access', ACTIONS_COLUMN);
   const sheet = useSheet({
     columns: columns as SheetColumnDef<Row>[],
     data: rows,
@@ -190,14 +205,20 @@ export function AccessSheet() {
     cellStatus,
     rowChanges,
     manualSorting: true,
+    ...layout.options,
   });
+  const { bind: bindLayout } = layout;
+  useEffect(() => bindLayout(sheet.table), [bindLayout, sheet.table]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <p className="px-4 py-4 sm:px-6 text-sm text-muted-foreground">
-        Which records each role can see and change. Owners and admins always have access to
-        everything. A setting for one object overrides the one for all objects.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+        <p className="text-sm text-muted-foreground">
+          Which records each role can see and change. Owners and admins always have access to
+          everything. A setting for one object overrides the one for all objects.
+        </p>
+        <ResetLayoutButton layout={layout} />
+      </div>
       {problem && (
         <div className="px-4 pb-4 sm:px-6">
           <Alert variant="destructive">
@@ -209,7 +230,11 @@ export function AccessSheet() {
       <div className="min-h-0 flex-1 border-t">
         <Sheet
           instance={sheet}
-          isLoading={access === null && !problem}
+          isLoading={(access === null && !problem) || !layout.ready}
+          enableColumnOrdering
+          enableColumnHiding
+          enableColumnPinning
+          className={HIDE_FIXED_IN_COLUMNS_MENU}
           emptyState="No objects yet."
         />
       </div>

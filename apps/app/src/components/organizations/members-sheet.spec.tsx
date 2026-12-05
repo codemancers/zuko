@@ -12,6 +12,16 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/org/settings/members',
   useSearchParams: () => new URLSearchParams(nav.query),
 }));
+// The saved column layout is loaded from the API; these tests are about the rows, so it is ready at once.
+vi.mock('@/lib/use-sheet-layout', () => ({
+  useSheetLayout: () => ({
+    ready: true,
+    own: false,
+    options: {},
+    bind: () => () => undefined,
+    reset: async () => undefined,
+  }),
+}));
 vi.mock('@/lib/auth-client', async () => (await import('@/test/auth-mock')).authClientModule);
 
 type Org = Parameters<typeof MembersSheet>[0]['org'];
