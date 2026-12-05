@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { render } from '@/test/render';
 import type { FieldDef, ObjectDef, RecordRow } from '@/lib/records';
 import { RecordsView } from './records-view';
@@ -80,11 +80,11 @@ describe('the Assigned column', () => {
     expect(screen.getByTitle('Collaborator')).toBeTruthy();
   });
 
-  it('shows a dash for a record nobody is assigned to', async () => {
+  it('shows only the + for a record nobody is assigned to', async () => {
     backend('task', 'Task', [row('task', [])]);
     render(<RecordsView object="task" />);
     const cell = await screen.findByRole('button', { name: 'Assigned to Prepare the brief' });
-    expect(cell.textContent).toBe('—');
+    expect(cell.textContent).toBe('');
   });
 
   it('does the same for objects other than tasks', async () => {
@@ -93,5 +93,20 @@ describe('the Assigned column', () => {
     const cell = await screen.findByRole('button', { name: 'Assigned to Prepare the brief' });
     expect(cell.textContent).toContain('Maya');
     expect(decodeURIComponent(listed() ?? '')).toContain('include=associations,assignments');
+  });
+
+  it('fetches the rows again after assigning from the cell, so the cell shows who is on it', async () => {
+    backend('task', 'Task', [row('task', [])]);
+    const delegate = api.getMockImplementation()!;
+    api.mockImplementation(async (path, init) => {
+      if (path.endsWith('/assignments')) return init?.method === 'POST' ? {} : { results: [] };
+      return delegate(path, init);
+    });
+    render(<RecordsView object="task" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Assigned to Prepare the brief' }));
+    const lists = () => api.mock.calls.filter(([path]) => path.includes('/records?')).length;
+    const before = lists();
+    fireEvent.change(await screen.findByLabelText('Assign a member'), { target: { value: '2' } });
+    await waitFor(() => expect(lists()).toBe(before + 1));
   });
 });

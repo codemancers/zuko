@@ -127,3 +127,69 @@ describe('filtering by a link', () => {
     expect(data.results.map((e: { value: string | null }) => e.value)).toEqual([herCampaign]);
   });
 });
+
+describe('filtering by the other side of a link', () => {
+  // Campaigns, by the prospects linked to them: the same links, read from the campaign's side.
+  const rev = (operator: string, extra: Record<string, unknown> = {}) => ({
+    field_path: 'reverse:prospect_campaign',
+    operator,
+    ...extra,
+  });
+  const campaigns = async (user: User, filters: unknown[]) =>
+    (
+      ok(
+        await user.post(`${rec('campaign')}/filter`, {
+          filter_groups: [{ filters }],
+          pagination: { page_size: 100 },
+        }),
+      ).results as { id: string }[]
+    )
+      .map((r) => r.id)
+      .sort();
+  let idle: string; // a campaign nobody is linked to
+
+  it('finds the campaigns that any of the chosen prospects is linked to', async () => {
+    idle = await create(owner, 'campaign', { name: 'Idle' });
+    expect(await campaigns(owner, [rev('IN', { values: [ada] })])).toEqual([spring]);
+    expect(await campaigns(owner, [rev('IN', { values: [grace] })])).toEqual(sorted(spring, summit));
+    expect(await campaigns(owner, [rev('IN', { values: [ada, grace] })])).toEqual(sorted(spring, summit));
+    expect(await campaigns(owner, [rev('EQUALS', { value: grace })])).toEqual(sorted(spring, summit));
+  });
+
+  it('finds the campaigns with no prospect linked, or any', async () => {
+    const none = await campaigns(owner, [rev('IS_NULL')]);
+    expect(none).toContain(idle);
+    expect(none).not.toContain(spring);
+    const some = await campaigns(owner, [rev('IS_NOT_NULL')]);
+    expect(some).toEqual(expect.arrayContaining([spring, summit, herCampaign]));
+    expect(some).not.toContain(idle);
+    expect(await campaigns(owner, [rev('IN', { values: [null, ada] })])).toEqual(
+      expect.arrayContaining([spring, idle]),
+    );
+  });
+
+  it('refuses a link that does not point at this object, and what does not fit', async () => {
+    // The link runs from prospects to campaigns, so prospects have no other side of it to filter by.
+    const wrongWay = await owner.post(`${rec('prospect')}/filter`, { filter_groups: [{ filters: [rev('IS_NULL')] }] });
+    expect(wrongWay.status).toBe(400);
+    for (const bad of [rev('CONTAINS', { value: 'x' }), rev('IN', { values: ['nope'] })]) {
+      expect((await owner.post(`${rec('campaign')}/filter`, { filter_groups: [{ filters: [bad] }] })).status).toBe(400);
+    }
+  });
+
+  it('lists the prospects in use, with how many campaigns each is on', async () => {
+    const data = ok(await owner.post(`${rec('campaign')}/facets`, { field: 'reverse:prospect_campaign' }));
+    const entry = (value: string | null) => data.results.find((e: { value: string | null }) => e.value === value);
+    expect(entry(ada)).toMatchObject({ count: 1 });
+    expect(entry(grace)).toMatchObject({ count: 2 });
+    expect(typeof entry(ada).label).toBe('string');
+    expect(entry(null).count).toBeGreaterThanOrEqual(1);
+  });
+
+  it('never reveals prospects the caller cannot see', async () => {
+    expect(await campaigns(alice, [rev('IN', { values: [ada] })])).toEqual([]);
+    expect(await campaigns(alice, [rev('IN', { values: [hers] })])).toEqual([herCampaign]);
+    const data = ok(await alice.post(`${rec('campaign')}/facets`, { field: 'reverse:prospect_campaign' }));
+    expect(data.results.map((e: { value: string | null }) => e.value)).toEqual([hers]);
+  });
+});

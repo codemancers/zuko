@@ -6,14 +6,14 @@ export type FacetEntry = { value: string | null; count: number; label?: string |
 export type FieldFacets = Record<string, FacetEntry[]>;
 
 export function headerFilterKind(field: FieldDef) {
-  if (
-    field.sensitive ||
-    (!field.filterable && field.type !== 'LINK') ||
-    (field.type === 'USER' && field.config.many)
-  )
-    return undefined;
+  if (field.sensitive) return undefined;
   // A link is filtered by which records it reaches; only the side that holds the field can be.
   if (field.type === 'LINK') return field.config.link ? 'values' : undefined;
+  // A file is asked whether there is one; and a list of members can always be ticked from, with no
+  // need to switch searching on, as the server answers for both.
+  if (field.type === 'FILE') return 'file';
+  if (field.type === 'USER' && field.config.many) return 'values';
+  if (!field.filterable) return undefined;
   // A number and a date are asked for a range, not ticked from a list of every value in use.
   if (field.type === 'NUMBER') return 'number';
   if (field.type === 'TIMESTAMP') return 'date';
@@ -23,7 +23,8 @@ export function headerFilterKind(field: FieldDef) {
 /** What a number or date filter holds: a lowest and highest value, or whether it is empty. */
 export type RangeFilterValue = { min?: string; max?: string; empty?: 'null' | 'notnull' };
 
-const isRange = (kind: ReturnType<typeof headerFilterKind>) => kind === 'number' || kind === 'date';
+const isRange = (kind: ReturnType<typeof headerFilterKind>) =>
+  kind === 'number' || kind === 'date' || kind === 'file';
 
 /** The range a field's filters ask for, as the header holds it. Other kinds of filter on it are not shown there. */
 function rangeOf(current: ColumnFilter[]): RangeFilterValue | undefined {
@@ -91,7 +92,9 @@ export function toHeaderFilters(
     const current = filters.filter((filter) => filter.field === field.name);
     if (headerFilterKind(field) === 'text') {
       const text = current.find((filter) => filter.op === 'CONTAINS');
-      return text ? [{ id: field.name, value: text.value }] : [];
+      if (text) return [{ id: field.name, value: text.value }];
+      const range = rangeOf(current);
+      return range?.empty ? [{ id: field.name, value: range }] : [];
     }
     if (isRange(headerFilterKind(field))) {
       const range = rangeOf(current);
@@ -149,6 +152,8 @@ export function mergeHeaderFilters(
     if (headerFilterKind(field) === 'text') {
       if (typeof entry.value === 'string' && entry.value.trim())
         result.push({ field: field.name, op: 'CONTAINS', value: entry.value.trim() });
+      else if (entry.value && typeof entry.value === 'object')
+        result.push(...rangeFilters(field.name, entry.value as RangeFilterValue));
     } else if (isRange(headerFilterKind(field))) {
       if (entry.value && typeof entry.value === 'object')
         result.push(...rangeFilters(field.name, entry.value as RangeFilterValue));

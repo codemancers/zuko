@@ -148,6 +148,10 @@ function fakeBackend(
     failPage?: number;
     admin?: boolean;
     keepChoice?: string;
+    /** Show the link from the side that does not hold its field. */
+    reverseLink?: boolean;
+    /** The object holds the link field itself. */
+    linkField?: boolean;
     needsForm?: boolean;
     holdsOne?: boolean;
     refuseMany?: string;
@@ -188,6 +192,15 @@ function fakeBackend(
   // An object with another required field is added in the form, not as a row.
   if (options.needsForm) state.def.fields[1].required = true;
   if (options.holdsOne) state.def.associations![0].many = false;
+  // The link is seen from the other side: the object it points at, which holds no field for it.
+  // The field that holds the link, which a link column's Settings opens.
+  if (options.linkField)
+    state.def.fields.push(
+      field('companies', 'Companies', 'LINK', {
+        config: { link: 'contact_company', target: 'company', many: true },
+      }),
+    );
+  if (options.reverseLink) Object.assign(state.def.associations![0], { side: 'reverse', field: null });
   const companyRow = (c: { id: string; name: string }): RecordRow => ({
     ...row({ name: c.name }, c.id),
     object: 'company',
@@ -814,6 +827,42 @@ describe('RecordsView', () => {
           { filters: [{ field_path: 'score', operator: 'GREATER_THAN', value: 100 }] },
         ],
       });
+    });
+
+    it.each([
+      ['owner_id~IN~["8"]', 'owner_id', ['8']],
+      ['team_id~IN~["3"]', 'team_id', ['3']],
+      ['assignee~IN~["8",null]', 'assignee', ['8', null]],
+      ['created_by~IN~["8"]', 'created_by', ['8']],
+      ['updated_by~IN~["8"]', 'updated_by', ['8']],
+    ])('sends %s as a people filter, with a chip', async (param, path, values) => {
+      const backend = fakeBackend(three());
+      render(<RecordsView object="contact" />);
+      await screen.findByText('Lovelace');
+
+      act(() => navigation.go(`f=${encodeURIComponent(param)}`));
+      expect(await screen.findByRole('list', { name: 'Active filters' })).toBeTruthy();
+      await waitFor(() =>
+        expect(listCalls(backend).at(-1)?.init?.json).toMatchObject({
+          filter_groups: [{ filters: [{ field_path: path, operator: 'IN', values }] }],
+        }),
+      );
+    });
+
+    it('sends a filter on the other side of a link, with a chip naming the field', async () => {
+      const backend = fakeBackend(three(), { reverseLink: true });
+      render(<RecordsView object="contact" />);
+      await screen.findByText('Lovelace');
+
+      act(() => navigation.go(`f=${encodeURIComponent('reverse:contact_company~IN~["50"]')}`));
+      await waitFor(() =>
+        expect(listCalls(backend).at(-1)?.init?.json).toMatchObject({
+          filter_groups: [
+            { filters: [{ field_path: 'reverse:contact_company', operator: 'IN', values: ['50'] }] },
+          ],
+        }),
+      );
+      expect(await screen.findByRole('list', { name: 'Active filters' })).toBeTruthy();
     });
 
     it('restores filters from a link, removes one from its chip, and ignores a bad one', async () => {
@@ -1583,6 +1632,63 @@ describe('RecordsView', () => {
       const dialog = await screen.findByRole('dialog');
       expect(((await within(dialog).findByLabelText(/Field title/)) as HTMLInputElement).value).toBe(
         'Last name',
+      );
+    });
+
+    it('keeps who made a record, and when, hidden until they are turned on', async () => {
+      fakeBackend([ada()], { admin: true });
+      render(<RecordsView object="contact" />);
+      expect(await screen.findByRole('columnheader', { name: /Owner/ })).toBeTruthy();
+      for (const name of [/Created by/, /Updated by/, /^Created$/, /^Updated$/])
+        expect(screen.queryByRole('columnheader', { name })).toBeNull();
+    });
+
+    it('shows who made a record, and when, once they are turned on, and filters by them', async () => {
+      const backend = fakeBackend([ada()], { admin: true });
+      render(<RecordsView object="contact" />);
+      // The list of columns is a native popover, which jsdom has none of: told it opened, as the browser does.
+      HTMLElement.prototype.hidePopover ??= () => undefined;
+      const columns = await screen.findByRole('button', { name: 'Columns' });
+      const panel = document.getElementById(columns.getAttribute('popovertarget') ?? '');
+      fireEvent(panel!, Object.assign(new Event('toggle'), { newState: 'open' }));
+      for (const name of ['Created by', 'Created'])
+        fireEvent.click(within(panel!).getByRole('checkbox', { name, hidden: true }));
+      expect(await screen.findByRole('columnheader', { name: /Created by/ })).toBeTruthy();
+      expect(screen.getByRole('columnheader', { name: /^Created(?! by)/ })).toBeTruthy();
+
+      // Their filters work like any other column's.
+      act(() => navigation.go(`f=${encodeURIComponent('created_by~IN~["8"]')}`));
+      await waitFor(() =>
+        expect(listCalls(backend).at(-1)?.init?.json).toMatchObject({
+          filter_groups: [{ filters: [{ field_path: 'created_by', operator: 'IN', values: ['8'] }] }],
+        }),
+      );
+    });
+
+    it('has Settings on a link column that opens the link field, on the side that holds it', async () => {
+      fakeBackend([ada()], { admin: true });
+      render(<RecordsView object="contact" />);
+      await openSettings('Companies');
+      expect(navigation.params.get('edit_field')).toBe('companies');
+    });
+
+    it('sends the other side of a link to the object that holds its field', async () => {
+      fakeBackend([ada()], { admin: true, reverseLink: true });
+      render(<RecordsView object="contact" />);
+      await openSettings('Companies');
+      // Off to the object the link points from. (Nothing here holds a field for it, so it stays.)
+      expect(navigation.pathname).toBe('/records/company');
+    });
+
+    it('opens the field that holds a link when arriving from the other side of it', async () => {
+      fakeBackend([ada()], { admin: true, linkField: true });
+      navigation.reset('edit_link=contact_company');
+      render(<RecordsView object="contact" />);
+      await waitFor(() => expect(navigation.params.get('edit_field')).toBe('companies'));
+      expect(navigation.params.get('edit_link')).toBeNull();
+      const dialog = await screen.findByRole('dialog');
+      expect(((await within(dialog).findByLabelText(/Field title/)) as HTMLInputElement).value).toBe(
+        'Companies',
       );
     });
 

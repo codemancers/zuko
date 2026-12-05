@@ -80,7 +80,7 @@ export const filterGroups = z
           field_path: z
             .string()
             .describe(
-              'A filterable field, a link field (filter by the linked records\' ids with IN, EQUALS, IS_NULL or IS_NOT_NULL, e.g. prospects by campaign), or id, owner_id, team_id, created_at, updated_at.',
+              'A filterable field; a link field (filter by the linked records\' ids with IN, EQUALS, IS_NULL or IS_NOT_NULL, e.g. prospects by campaign), or from the other side of a link "reverse:<link name>" (e.g. the deals that name a contact); a member field that holds several (IN with member ids, or IS_NULL for none); a file field (IS_NOT_NULL has a file, IS_NULL has none); "assignee" (IN with member user ids, any role; null among them means nobody); or id, owner_id, team_id, created_by, updated_by (member user ids), created_at, updated_at.',
             ),
           operator: z.enum(OPERATORS),
           value: z.unknown().optional().describe('For single-value operators.'),

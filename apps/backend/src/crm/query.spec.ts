@@ -208,3 +208,78 @@ describe('on who a record is assigned to, and who made it', () => {
     expect(sqlOf({ field_path: 'updated_by', operator: 'IS_NULL' }).sql).toContain('"updated_by" IS NULL');
   });
 });
+
+describe('on a list of members, and on a file', () => {
+  // Neither needs searching switched on: the server can always answer for them.
+  const held = [
+    field({ name: 'team', type: 'USER', filterable: false, config: { many: true } }),
+    field({ name: 'contract', type: 'FILE', filterable: false }),
+    field({ name: 'scans', type: 'FILE', filterable: false, config: { many: true } }),
+    field({ name: 'secret', type: 'FILE', sensitive: true, filterable: false }),
+  ];
+  const sqlOf = (filter: FilterGroup['filters'][number]) => filterSql(group(filter), held);
+
+  it('asks a list of members as it asks a list of choices, binding the ids', () => {
+    const some = sqlOf({ field_path: 'team', operator: 'IN', values: ['4', '5'] });
+    expect(some.sql).toContain('jsonb_exists_any');
+    expect(some.values).toContainEqual(['4', '5']);
+    expect(sqlOf({ field_path: 'team', operator: 'IS_NULL' }).sql).toContain('jsonb_array_length');
+    expect(sqlOf({ field_path: 'team', operator: 'IN', values: ['4', null] }).sql).toContain(' OR ');
+  });
+
+  it('asks whether a file field holds a file, from the table files are kept in', () => {
+    const none = sqlOf({ field_path: 'contract', operator: 'IS_NULL' });
+    expect(none.sql).toContain('NOT EXISTS');
+    expect(none.sql).toContain('record_file');
+    expect(none.values).toContain('contract');
+    const some = sqlOf({ field_path: 'scans', operator: 'IS_NOT_NULL' });
+    expect(some.sql).not.toContain('NOT EXISTS');
+    expect(some.values).toContain('scans');
+  });
+
+  it('refuses what does not fit a file, and a file marked sensitive', () => {
+    expect(errorsOf(() => sqlOf({ field_path: 'contract', operator: 'EQUALS', value: '1' }))).toEqual([
+      'contract:INVALID_FIELD',
+    ]);
+    expect(errorsOf(() => sqlOf({ field_path: 'secret', operator: 'IS_NULL' }))).toEqual([
+      'secret:INVALID_FIELD',
+    ]);
+  });
+});
+
+describe('filterSql on the other side of a link', () => {
+  const targets = new Map([
+    ['reverse:deal_contact', { definitionId: 7n, visible: Prisma.sql`TRUE`, reverse: true }],
+  ]);
+  const asked = (f: FilterGroup['filters'][number], map = targets) => filterSql(group(f), fields, map);
+
+  it('reads the links the other way round: the records that link to this one', () => {
+    const some = asked({ field_path: 'reverse:deal_contact', operator: 'IN', values: ['4', '5'] });
+    expect(some.sql).toContain('EXISTS');
+    // This record is the link's target, and the ids asked for are its sources.
+    expect(some.sql).toContain('a."target_id" = r."id"');
+    expect(some.sql).toContain('a."source_id" = ANY(');
+    expect(some.values).toContain(7n);
+    expect(asked({ field_path: 'reverse:deal_contact', operator: 'IS_NULL' }).sql).toContain('NOT EXISTS');
+  });
+
+  it('refuses a kind of link the caller cannot reach, and what does not fit', () => {
+    expect(errorsOf(() => asked({ field_path: 'reverse:deal_contact', operator: 'IS_NULL' }, new Map()))).toEqual([
+      'reverse:deal_contact:INVALID_FIELD',
+    ]);
+    expect(errorsOf(() => asked({ field_path: 'reverse:deal_contact', operator: 'CONTAINS', value: 'x' }))).toEqual([
+      'reverse:deal_contact:INVALID_FIELD',
+    ]);
+  });
+
+  it('still reads a link field from the side that holds it', () => {
+    const link = field({ name: 'contact', type: 'LINK', filterable: false, config: { link: 'deal_contact', target: 'contact' } });
+    const forward = filterSql(
+      group({ field_path: 'contact', operator: 'IN', values: ['4'] }),
+      [link],
+      new Map([['contact', { definitionId: 7n, visible: Prisma.sql`TRUE` }]]),
+    );
+    expect(forward.sql).toContain('a."source_id" = r."id"');
+    expect(forward.sql).toContain('a."target_id" = ANY(');
+  });
+});

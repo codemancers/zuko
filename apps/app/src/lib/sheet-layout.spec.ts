@@ -106,3 +106,15 @@ describe('withoutFixed', () => {
     expect(fromLayout(layout, ['add_field']).columnVisibility).toEqual({ a: false });
   });
 });
+
+describe('fromLayout with columns hidden by default', () => {
+  it('starts them hidden, and lets what was saved say otherwise', () => {
+    expect(fromLayout(null, [], ['created_at']).columnVisibility).toEqual({ created_at: false });
+    expect(
+      fromLayout({ v: 1, columnVisibility: { created_at: true } }, [], ['created_at']).columnVisibility,
+    ).toEqual({ created_at: true });
+    expect(
+      fromLayout({ v: 1, columnVisibility: { name: false } }, [], ['created_at']).columnVisibility,
+    ).toEqual({ created_at: false, name: false });
+  });
+});

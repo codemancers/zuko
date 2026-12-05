@@ -62,6 +62,49 @@ export interface AssociationDef {
   field: string | null;
 }
 
+/** What a filter on the other side of a link is called: `reverse:<the link's name>`. */
+export const REVERSE_PREFIX = 'reverse:';
+
+/**
+ * The fields a filter can name: the object's own, and one for each kind of link that points at it,
+ * such as the deals that name a contact. The latter are not fields of the object, but they are
+ * asked like a Records field, so a filter treats them the same.
+ */
+export const filterFieldsOf = (def: Pick<ObjectDef, 'fields' | 'associations'>): FieldDef[] => [
+  ...def.fields,
+  // When a record was made and last changed: every record has them, and a date filter asks them.
+  ...(['created_at', 'updated_at'] as const).map(
+    (name): FieldDef => ({
+      name,
+      label: name === 'created_at' ? 'Created' : 'Updated',
+      type: 'TIMESTAMP',
+      required: false,
+      unique: false,
+      filterable: true,
+      read_only: true,
+      sensitive: false,
+      max_length: null,
+      config: {},
+    }),
+  ),
+  ...(def.associations ?? [])
+    .filter((kind) => kind.side === 'reverse')
+    .map(
+      (kind): FieldDef => ({
+        name: `${REVERSE_PREFIX}${kind.name}`,
+        label: kind.label,
+        type: 'LINK',
+        required: false,
+        unique: false,
+        filterable: true,
+        read_only: true,
+        sensitive: false,
+        max_length: null,
+        config: { link: kind.name, target: kind.target, many: true },
+      }),
+    ),
+];
+
 /** A record seen as a link: enough to show it. */
 export interface Linked {
   id: string;
@@ -76,6 +119,8 @@ export interface RecordRow {
   properties: Record<string, unknown>;
   owner_id: string | null;
   team_id: string | null;
+  created_by?: string | null;
+  updated_by?: string | null;
   created_at: string;
   updated_at: string;
   /** Who it is linked to, by kind of record. Only on lists that ask for it. */
@@ -553,6 +598,8 @@ export const PEOPLE_FILTERS = [
   { column: 'record_owner', field: 'owner_id', label: 'Owner', none: 'No owner', of: 'members' },
   { column: 'record_team', field: 'team_id', label: 'Team', none: 'No team', of: 'teams' },
   { column: 'assignees', field: 'assignee', label: 'Assigned', none: 'Nobody', of: 'members' },
+  { column: 'record_created_by', field: 'created_by', label: 'Created by', none: 'Unknown', of: 'members' },
+  { column: 'record_updated_by', field: 'updated_by', label: 'Updated by', none: 'Unknown', of: 'members' },
 ] as const;
 
 const multi: { op: FilterOp; label: string } = { op: 'IN', label: 'is any of' };
@@ -601,7 +648,11 @@ export const FILTER_OPS: Record<FieldType, { op: FilterOp; label: string }[]> = 
   USER: [multi, { op: 'EQUALS', label: 'is' }, { op: 'NOT_EQUALS', label: 'is not' }, ...empties],
   // A link is asked which records it reaches, never about text or numbers.
   LINK: [multi, ...empties],
-  FILE: [],
+  // A file is asked whether there is one.
+  FILE: [
+    { op: 'IS_NOT_NULL', label: 'has a file' },
+    { op: 'IS_NULL', label: 'has no file' },
+  ],
 };
 
 export const needsValue = (op: FilterOp) => op !== 'IS_NULL' && op !== 'IS_NOT_NULL';
@@ -634,7 +685,12 @@ export function parseFilters(raw: string[], fields: FieldDef[]): ColumnFilter[] 
     }
     const def = fields.find((f) => f.name === field);
     // A link has no `filterable` flag: only the side holding the field (it names its link) can be asked.
-    const filterable = def?.type === 'LINK' ? !!def.config.link && !def.sensitive : def?.filterable;
+    const filterable =
+      def?.type === 'LINK'
+        ? !!def.config.link && !def.sensitive
+        : def?.type === 'FILE' || (def?.type === 'USER' && def.config.many)
+          ? !def.sensitive
+          : def?.filterable;
     const allowed = def && filterable ? FILTER_OPS[def.type]?.find((o) => o.op === op) : undefined;
     if (!def || !allowed) continue;
     if (allowed.op === 'IN') {

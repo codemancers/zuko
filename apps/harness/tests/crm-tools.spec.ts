@@ -412,6 +412,45 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('CRM tool integration', () => {
     expect((await assignments.execute!({ object: 'task', id: task.id }, ctx)).results).toHaveLength(0);
   });
 
+  it('filters through the generic filter by assignee, owner, team, who made it, and the other side of a link', async () => {
+    const ids = async (object: string, filters: unknown[]) =>
+      (
+        (await filter.execute!({ object, filter_groups: [{ filters }] } as never, ctx)) as {
+          results: { id: string }[];
+        }
+      ).results.map((r) => r.id);
+    const task = await create.execute!({ object: 'task', properties: { title: `Filter me ${run}`, status: 'todo' } }, ctx);
+    const unassigned = await create.execute!({ object: 'task', properties: { title: `Nobody ${run}`, status: 'todo' } }, ctx);
+    await assign.execute!({ object: 'task', id: task.id, user_id: userId }, ctx);
+
+    // Assigned to someone, or to nobody.
+    expect(await ids('task', [{ field_path: 'assignee', operator: 'IN', values: [userId] }])).toContain(task.id);
+    const nobody = await ids('task', [{ field_path: 'assignee', operator: 'IS_NULL' }]);
+    expect(nobody).toContain(unassigned.id);
+    expect(nobody).not.toContain(task.id);
+
+    // Whose it is, which team's, and who made or last changed it.
+    for (const path of ['owner_id', 'created_by', 'updated_by'])
+      expect(await ids('task', [{ field_path: path, operator: 'IN', values: [userId] }])).toEqual(
+        expect.arrayContaining([task.id, unassigned.id]),
+      );
+    expect(await ids('task', [{ field_path: 'team_id', operator: 'IN', values: [null] }])).toContain(task.id);
+
+    // A company, found by the contacts that link to it: the link read the other way.
+    const company = await create.execute!({ object: 'company', properties: { name: `Reverse ${run}` } }, ctx);
+    const other = await create.execute!({ object: 'company', properties: { name: `Unlinked ${run}` } }, ctx);
+    const contact = await create.execute!({ object: 'contact', properties: { first_name: 'Rev', last_name: run } }, ctx);
+    await link.execute!({ object: 'contact', id: contact.id, link: 'contact_company', record_id: company.id }, ctx);
+    const reverse = await ids('company', [{ field_path: 'reverse:contact_company', operator: 'IN', values: [contact.id] }]);
+    expect(reverse).toContain(company.id);
+    expect(reverse).not.toContain(other.id);
+
+    // What does not fit is an error the agent can read, not a thrown failure.
+    expect(
+      await filter.execute!({ object: 'task', filter_groups: [{ filters: [{ field_path: 'assignee', operator: 'CONTAINS', value: 'x' }] }] } as never, ctx),
+    ).toHaveProperty('zuko_error');
+  });
+
   it('keeps a provider source with a record, and reads it back without duplicating', async () => {
     const source = { provider: 'apollo', subject: 'PERSON' as const, id: `c-${run}`, secondary_id: `p-${run}`, payload: { id: `c-${run}`, title: 'CTO' } };
     const item = (job: string) => ({ properties: { first_name: 'Sourced', job_title: job }, source });

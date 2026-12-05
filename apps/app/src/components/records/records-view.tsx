@@ -37,10 +37,13 @@ import { VirtualSheet } from '@/components/records/virtual-sheet';
 import { LinkCell } from '@/components/records/link-cell';
 import { PickCell, type Option } from '@/components/records/pick-cell';
 import { ChoiceCell, choicesHeld } from '@/components/records/choice-cell';
+import { ChoiceFilterControl } from '@/components/records/choice-filter';
 import { PeopleFilterControl } from '@/components/records/people-filter';
 import {
   DateFilterControl,
+  FileFilterControl,
   NumberFilterControl,
+  TextFilterControl,
   type FilterControlProps,
 } from '@/components/records/range-filter';
 import { UsersCell } from '@/components/records/users-cell';
@@ -84,6 +87,8 @@ import {
   type RecordScope,
   valuesFromRecord,
   PEOPLE_FILTERS,
+  REVERSE_PREFIX,
+  filterFieldsOf,
   type ColumnFilter,
   type FieldDef,
   type FormValues,
@@ -119,6 +124,13 @@ const NO_PEOPLE: { members: Option[]; teams: Option[] } = { members: [], teams: 
 const NO_COLUMN_FILTERS: ColumnFiltersState = [];
 /** Columns that are controls, not data: never hidden, pinned or sized, so a layout never holds them. */
 const FIXED_COLUMNS = ['add_field'] as const;
+/** Columns every record has that start out hidden, for whoever wants to see who made it and when. */
+const HIDDEN_BY_DEFAULT = [
+  'record_created_by',
+  'record_updated_by',
+  'created_at',
+  'updated_at',
+] as const;
 const col = createColumnHelper<SheetFeatures, RecordRow>();
 
 type Definition = { object: string; def?: ObjectDef; problem?: string };
@@ -264,7 +276,7 @@ async function fetchPage(
           signal,
           json: {
             ...scopeBody(
-              searchBody(def.fields, search, page, FETCH_SIZE, order, filters),
+              searchBody(filterFieldsOf(def), search, page, FETCH_SIZE, order, filters),
               scope,
               userId,
             ),
@@ -382,9 +394,11 @@ export function RecordsView({
   const addingField = canManage && searchParams.get('add_field') === '1';
   const editingField = canManage ? searchParams.get('edit_field') : null;
   const filterKey = searchParams.getAll('f').join('\n');
+  // The fields a filter can name: the object's, and the other side of each link that points at it.
+  const filterFields = useMemo(() => (def ? filterFieldsOf(def) : []), [def]);
   const filters = useMemo(
-    () => (def ? parseFilters(filterKey.split('\n'), def.fields) : []),
-    [def, filterKey],
+    () => (def ? parseFilters(filterKey.split('\n'), filterFields) : []),
+    [def, filterKey, filterFields],
   );
   const sort = useMemo<Sort | null>(
     () =>
@@ -408,6 +422,14 @@ export function RecordsView({
     },
     [router, pathname, searchParams],
   );
+
+  // Arriving from the other side of a link, to change it: open the field here that holds the link.
+  const editLink = canManage ? searchParams.get('edit_link') : null;
+  useEffect(() => {
+    if (!def || !editLink) return;
+    const holder = def.fields.find((f) => f.type === 'LINK' && f.config.link === editLink);
+    update({ edit_link: null, ...(holder ? { edit_field: holder.name } : {}) });
+  }, [def, editLink, update]);
 
   const { openRowId, open: openRow } = useRowDrawer({
     openRowId: openParam,
@@ -496,7 +518,7 @@ export function RecordsView({
           method: 'POST',
           signal,
           json: scopeBody(
-            searchBody(def!.fields, search, 1, 1, null, filters),
+            searchBody(filterFieldsOf(def!), search, 1, 1, null, filters),
             which === 'mine' ? 'owned' : which === 'assigned' ? 'assigned' : undefined,
             userId,
           ),
@@ -510,8 +532,8 @@ export function RecordsView({
   };
 
   const facetFields = useMemo(
-    () => (def?.fields ?? []).filter((field) => headerFilterKind(field) === 'values'),
-    [def],
+    () => filterFields.filter((field) => headerFilterKind(field) === 'values'),
+    [filterFields],
   );
   const facetQueries = useQueries({
     queries: facetFields.map((field) => {
@@ -536,7 +558,7 @@ export function RecordsView({
               signal,
               json: {
                 field: field.name,
-                ...scopeBody(searchBody(def!.fields, search, 1, 1, null, others), scope, userId),
+                ...scopeBody(searchBody(filterFieldsOf(def!), search, 1, 1, null, others), scope, userId),
               },
             },
           ),
@@ -565,21 +587,21 @@ export function RecordsView({
     ]),
   );
   const urlColumnFilters = useMemo(
-    () => toHeaderFilters(def?.fields ?? [], filters, people.members, facets),
-    [def, filters, people.members, facets],
+    () => toHeaderFilters(filterFields, filters, people.members, facets),
+    [filterFields, filters, people.members, facets],
   );
   // What each link filter's records are called, for the chips and the checklist labels.
   const linkLabels = useMemo(
     () =>
       Object.fromEntries(
-        (def?.fields ?? [])
+        filterFields
           .filter((field) => field.type === 'LINK')
           .map((field) => [
             field.name,
             Object.fromEntries(optionsOf(field, [], facets).map((o) => [o.value, o.label])),
           ]),
       ),
-    [def, facets],
+    [filterFields, facets],
   );
   const headerVersion = JSON.stringify([
     def?.version,
@@ -598,7 +620,7 @@ export function RecordsView({
     if (!def || JSON.stringify(columnFilters) === JSON.stringify(urlColumnFilters)) return;
     const timer = setTimeout(() => {
       const next = mergeHeaderFilters(
-        def.fields,
+        filterFields,
         urlColumnFilters,
         columnFilters,
         filters,
@@ -608,7 +630,7 @@ export function RecordsView({
       update({ f: next.length ? next.map(encodeFilter) : null });
     }, 250);
     return () => clearTimeout(timer);
-  }, [def, columnFilters, urlColumnFilters, filters, facets, people.members, update]);
+  }, [def, filterFields, columnFilters, urlColumnFilters, filters, facets, people.members, update]);
 
   // The row that was just added or changed is highlighted for a moment.
   useEffect(() => {
@@ -679,8 +701,8 @@ export function RecordsView({
 
   const label = def?.label.toLowerCase() ?? '';
   const fieldLabels = useMemo(
-    () => Object.fromEntries((def?.fields ?? []).map((f) => [f.name, f.label])),
-    [def],
+    () => Object.fromEntries(filterFields.map((f) => [f.name, f.label])),
+    [filterFields],
   );
   const fields = def?.fields;
   const associations = def?.associations;
@@ -722,6 +744,22 @@ export function RecordsView({
     [objectName, associations, client, object, query, invalidateRecords],
   );
   const columns = useMemo(() => {
+    // The panel a field's filter opens, for those the sheet has none of: a range, a file, text with
+    // empty, and a choice in its colours.
+    const filterControlFor = (field: FieldDef) => {
+      const kind = headerFilterKind(field);
+      if (kind === 'number') return NumberFilterControl;
+      if (kind === 'date') return DateFilterControl;
+      if (kind === 'file') return FileFilterControl;
+      if (kind === 'text') return TextFilterControl;
+      if (field.type === 'ENUM' && kind === 'values') {
+        const Control = (props: FilterControlProps) => (
+          <ChoiceFilterControl {...props} colors={field.config.colors} />
+        );
+        return Control;
+      }
+      return undefined;
+    };
     // The filter panel of an owner, team or assigned column: the people or teams to tick from.
     const peopleFilter = (column: string) => {
       const asked = PEOPLE_FILTERS.find((p) => p.column === column)!;
@@ -753,11 +791,7 @@ export function RecordsView({
                 ],
               }
             : {}),
-          ...(headerFilterKind(field) === 'number'
-            ? { filterControl: NumberFilterControl }
-            : headerFilterKind(field) === 'date'
-              ? { filterControl: DateFilterControl }
-              : {}),
+          ...(filterControlFor(field) ? { filterControl: filterControlFor(field) } : {}),
         },
         size: index === 0 ? Math.max(widthOf(field), 280) : widthOf(field), // the name needs room
         // Several choices have no single value to put in order.
@@ -847,10 +881,21 @@ export function RecordsView({
     const linkColumns = (associations ?? []).map((kind) => {
       // The side holding the link field can be filtered by which records it reaches; its column
       // is named after the field so the header filter, the facets and the URL all find it.
+      // The other side is asked by the kind of link, as `reverse:<name>`, so it can be filtered too.
       const linkField =
         kind.side === 'forward' && kind.field
           ? def?.fields.find((f) => f.name === kind.field && headerFilterKind(f) === 'values')
-          : undefined;
+          : kind.side === 'reverse'
+            ? filterFields.find((f) => f.name === `${REVERSE_PREFIX}${kind.name}`)
+            : undefined;
+      // Settings are the link field's: here when this side holds it, or on the object that does.
+      const settings = !canManage
+        ? undefined
+        : kind.side === 'forward' && kind.field
+          ? () => update({ edit_field: kind.field, new: null, open: null, add_field: null })
+          : kind.side === 'reverse'
+            ? () => router.push(`/records/${kind.target}?edit_link=${encodeURIComponent(kind.name)}`)
+            : undefined;
       // An accessor column, since TanStack only filters columns that read a value.
       return col.accessor((row) => row.associations?.[kind.name], {
         id: linkField ? linkField.name : `link:${kind.name}`,
@@ -858,6 +903,7 @@ export function RecordsView({
         size: 240,
         enableSorting: false,
         enableColumnFilter: !!linkField,
+        meta: settings ? { menuItems: [{ label: 'Settings', onClick: settings }] } : undefined,
         filterFn:
           linkField && readyFacets.split('\n').includes(linkField.name) ? valuesFilter : undefined,
         cell: ({ row }) => (
@@ -886,7 +932,13 @@ export function RecordsView({
             <AssigneesCell
               assignments={row.original.assignments ?? []}
               rowLabel={def ? recordLabel(def, row.original) : row.id}
-              onOpen={() => openRow(row.id)}
+              object={def.name}
+              recordId={row.id}
+              members={people.members}
+              onChanged={() => {
+                invalidateRecords();
+                setReload((n) => n + 1); // the row is fetched again, so the cell shows who is on it now
+              }}
             />
           ),
         }) as SheetColumnDef<RecordRow>,
@@ -915,6 +967,48 @@ export function RecordsView({
         }) as SheetColumnDef<RecordRow>,
     );
     fieldColumns.push(...ownership);
+    // Who made and last changed each record, and when. They start hidden: turned on from the
+    // columns menu, and filtered like the others.
+    const nameOf = (id: string | null | undefined) =>
+      id ? (people.members.find((m) => m.value === id)?.label ?? `#${id}`) : '';
+    const shownTime = (iso: string) =>
+      new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    fieldColumns.push(
+      ...(
+        [
+          { id: 'record_created_by', header: 'Created by', key: 'created_by' as const },
+          { id: 'record_updated_by', header: 'Updated by', key: 'updated_by' as const },
+        ] as const
+      ).map(
+        (column) =>
+          col.accessor((row) => row[column.key] ?? '', {
+            id: column.id,
+            header: column.header,
+            size: 170,
+            enableSorting: false,
+            enableColumnFilter: true,
+            meta: { filterControl: peopleFilter(column.id) },
+            cell: ({ row }) => <SheetTextCell>{nameOf(row.original[column.key])}</SheetTextCell>,
+          }) as SheetColumnDef<RecordRow>,
+      ),
+      ...(
+        [
+          { id: 'created_at', header: 'Created', key: 'created_at' as const },
+          { id: 'updated_at', header: 'Updated', key: 'updated_at' as const },
+        ] as const
+      ).map(
+        (column) =>
+          col.accessor((row) => row[column.key], {
+            id: column.id,
+            header: column.header,
+            size: 180,
+            enableSorting: false,
+            enableColumnFilter: true,
+            meta: { filterControl: DateFilterControl },
+            cell: ({ row }) => <SheetTextCell>{shownTime(row.original[column.key])}</SheetTextCell>,
+          }) as SheetColumnDef<RecordRow>,
+      ),
+    );
     if (!canManage || !fields) return fieldColumns;
     // The last column is where a new one is added, the way a spreadsheet has it.
     const addField = col.display({
@@ -951,7 +1045,10 @@ export function RecordsView({
     changeLink,
     readyFacets,
     people,
+    invalidateRecords,
     userId,
+    filterFields,
+    router,
   ]);
 
   // Edits made in the cells are saved a row at a time, and the sheet shows how each one went.
@@ -989,7 +1086,7 @@ export function RecordsView({
     [sort],
   );
   // How this person laid the sheet out (column order, hidden and pinned columns, widths), per object.
-  const layout = useSheetLayout(`records:${object}`, FIXED_COLUMNS);
+  const layout = useSheetLayout(`records:${object}`, FIXED_COLUMNS, HIDDEN_BY_DEFAULT);
   const sheet = useSheet({
     columns,
     data: rows,
@@ -1085,7 +1182,6 @@ export function RecordsView({
   const closeDrawer = () => update({ new: null, open: null });
   const closeAddField = () => update({ add_field: null });
   const closeFieldSettings = () => update({ edit_field: null });
-
   async function save() {
     setSaving(true);
     setErrors({});
@@ -1272,7 +1368,7 @@ export function RecordsView({
   const filterChips = (className: string) => (
     <FilterChips
       className={className}
-      fields={def.fields}
+      fields={filterFields}
       people={Object.fromEntries(people.members.map((m) => [m.value, m.label]))}
       teams={Object.fromEntries(people.teams.map((t) => [t.value, t.label]))}
       links={linkLabels}

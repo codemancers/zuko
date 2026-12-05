@@ -104,12 +104,22 @@ export function toLayout(
   };
 }
 
-/** The sheet's state from a saved layout (or none): what it starts from. */
-export function fromLayout(layout: SheetLayout | null | undefined, fixed: readonly string[] = []) {
+/**
+ * The sheet's state from a saved layout (or none): what it starts from. `hidden` are columns that
+ * start out hidden, until the layout says otherwise, for those that are there to be turned on.
+ */
+export function fromLayout(
+  layout: SheetLayout | null | undefined,
+  fixed: readonly string[] = [],
+  hidden: readonly string[] = [],
+) {
   layout = layout && withoutFixed(layout, fixed);
   return {
     columnOrder: layout?.columnOrder ?? [],
-    columnVisibility: layout?.columnVisibility ?? {},
+    columnVisibility: {
+      ...Object.fromEntries(hidden.map((id) => [id, false])),
+      ...layout?.columnVisibility,
+    },
     columnPinning: {
       start: layout?.columnPinning?.start ?? [],
       end: layout?.columnPinning?.end ?? [],

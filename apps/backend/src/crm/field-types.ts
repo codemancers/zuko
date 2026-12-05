@@ -36,6 +36,10 @@ export const holdsMany = (field: Pick<FieldDef, 'config'>): boolean => (field.co
 export const holdsSeveralChoices = (field: Pick<FieldDef, 'type' | 'config'>): boolean =>
   field.type === 'ENUM' && holdsMany(field);
 
+/** A member field that holds several members, stored as a list of ids. */
+export const holdsSeveralMembers = (field: Pick<FieldDef, 'type' | 'config'>): boolean =>
+  field.type === 'USER' && holdsMany(field);
+
 export const enumOptions = (field: Pick<FieldDef, 'config'>): string[] => {
   const options = (field.config as { options?: unknown } | null)?.options;
   return Array.isArray(options) ? options.filter((o): o is string => typeof o === 'string') : [];

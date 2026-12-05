@@ -7,7 +7,12 @@ import type { RangeFilterValue } from '@/lib/header-filters';
 
 /** What a header's filter control is given: the column's filter value, and a way to close the panel. */
 export interface FilterControlProps {
-  column: { getFilterValue(): unknown; setFilterValue(value: unknown): void };
+  column: {
+    getFilterValue(): unknown;
+    setFilterValue(value: unknown): void;
+    /** How many rows hold each value, with the other columns' filters applied. */
+    getFacetedUniqueValues?(): Map<unknown, number>;
+  };
   label: string;
   close: () => void;
 }
@@ -34,6 +39,50 @@ function EmptyChoices({ column, close }: Pick<FilterControlProps, 'column' | 'cl
       <button type="button" className={buttonClass} onClick={() => pick('notnull')}>
         Has a value
       </button>
+    </div>
+  );
+}
+
+/** A file filter: whether a record has a file or not. */
+export function FileFilterControl({ column, close }: FilterControlProps) {
+  const pick = (empty: 'null' | 'notnull') => {
+    column.setFilterValue({ empty });
+    close();
+  };
+  return (
+    <div>
+      <button type="button" className={buttonClass} onClick={() => pick('notnull')}>
+        Has a file
+      </button>
+      <button type="button" className={buttonClass} onClick={() => pick('null')}>
+        No file
+      </button>
+    </div>
+  );
+}
+
+/** A text filter: words the text contains, or whether it is empty. Typing applies as it goes. */
+export function TextFilterControl({ column, label, close }: FilterControlProps) {
+  const value = column.getFilterValue();
+  return (
+    <div>
+      <input
+        type="text"
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- The panel has just opened for this; focus goes into it.
+        autoFocus
+        aria-label={`${label} contains`}
+        placeholder={`${label} contains`}
+        value={typeof value === 'string' ? value : ''}
+        onChange={(event) => column.setFilterValue(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          // Closing returns focus to the menu button, and the Enter would then press it.
+          event.preventDefault();
+          close();
+        }}
+        className={inputClass}
+      />
+      <EmptyChoices column={column} close={close} />
     </div>
   );
 }

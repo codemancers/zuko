@@ -76,25 +76,44 @@ describe('RecordAssignees', () => {
   });
 });
 
+describe('RecordAssignees when everyone is assigned', () => {
+  it('says so instead of showing controls with nothing to pick', async () => {
+    listing(members.map((m) => assignment(m.value, m.label, 'ASSIGNEE')));
+    render(<RecordAssignees object="task" recordId="9" members={members} onChanged={() => undefined} />);
+    expect(await screen.findByText('Everyone is assigned.')).toBeTruthy();
+    expect(screen.queryByLabelText('Assign a member')).toBeNull();
+  });
+});
+
 describe('AssigneesCell', () => {
-  it('shows names with the role as a tooltip, a dash for nobody, and opens the drawer', () => {
-    const onOpen = vi.fn<() => void>();
-    const { unmount } = render(
-      <AssigneesCell
-        rowLabel="Brief"
-        onOpen={onOpen}
-        assignments={[
-          { user_id: '1', name: 'Maya', role: 'ASSIGNEE' },
-          { user_id: '2', name: 'Priya', role: 'COLLABORATOR' },
-        ]}
-      />,
+  const cell = (assignments: { user_id: string; name: string; role: 'ASSIGNEE' | 'COLLABORATOR' }[]) => (
+    <AssigneesCell
+      rowLabel="Brief"
+      object="task"
+      recordId="9"
+      members={members}
+      onChanged={() => undefined}
+      assignments={assignments}
+    />
+  );
+
+  it('shows names with the role as a tooltip and a + like other many-valued cells', () => {
+    render(
+      cell([
+        { user_id: '1', name: 'Maya', role: 'ASSIGNEE' },
+        { user_id: '2', name: 'Priya', role: 'COLLABORATOR' },
+      ]),
     );
     expect(screen.getByText('Maya')).toBeTruthy();
     expect(screen.getByTitle('Collaborator').textContent).toBe('Priya');
+    expect(document.querySelector('[data-slot="link-add"]')).toBeTruthy();
+  });
+
+  it('edits the assignees in a popover, without opening the drawer', async () => {
+    listing([assignment('1', 'Maya', 'ASSIGNEE')]);
+    render(cell([{ user_id: '1', name: 'Maya', role: 'ASSIGNEE' }]));
     fireEvent.click(screen.getByRole('button', { name: 'Assigned to Brief' }));
-    expect(onOpen).toHaveBeenCalled();
-    unmount();
-    render(<AssigneesCell rowLabel="Brief" onOpen={onOpen} assignments={[]} />);
-    expect(screen.getByText('—')).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Assigned members' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Assign a member' })).toBeTruthy();
   });
 });
