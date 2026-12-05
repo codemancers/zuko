@@ -132,7 +132,7 @@ export function emptyValues(fields: FieldDef[]): FormValues {
   return Object.fromEntries(
     editableFields(fields).map((f) => [
       f.name,
-      f.type === 'BOOLEAN' ? false : f.type === 'USER' && f.config.many ? [] : '',
+      f.type === 'BOOLEAN' ? false : (f.type === 'USER' || f.type === 'ENUM') && f.config.many ? [] : '',
     ]),
   );
 }
@@ -146,7 +146,7 @@ export function valuesFromRecord(
     editableFields(fields).map((f) => {
       const value = properties[f.name];
       if (f.type === 'BOOLEAN') return [f.name, value === true];
-      if (f.type === 'USER' && f.config.many) return [f.name, memberIds(value)];
+      if ((f.type === 'USER' || f.type === 'ENUM') && f.config.many) return [f.name, memberIds(value)];
       if (value === undefined || value === null) return [f.name, ''];
       if (f.type === 'TIMESTAMP') return [f.name, String(value).slice(0, 10)];
       return [f.name, String(value)];
@@ -202,6 +202,7 @@ export function formatValue(field: FieldDef, value: unknown): string {
       .map((file) => (file && typeof file === 'object' ? String((file as { filename?: unknown }).filename ?? '') : ''))
       .filter(Boolean)
       .join(', ');
+  if (Array.isArray(value)) return value.map(String).join(', '); // several choices or members
   if (field.type === 'NUMBER')
     return typeof value === 'number' ? numberFormat.format(value) : String(value);
   if (field.type === 'TIMESTAMP') {

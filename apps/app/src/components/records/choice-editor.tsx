@@ -58,7 +58,8 @@ function ColorPicker({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-auto p-2">
-        <div role="group" aria-label="Colours" className="grid grid-cols-5 gap-1">
+        <fieldset className="m-0 grid min-w-0 grid-cols-5 gap-1 border-0 p-0">
+          <legend className="sr-only">Colours</legend>
           {CHOICE_COLOR_NAMES.map((value) => (
             <Button
               key={value}
@@ -86,7 +87,7 @@ function ColorPicker({
           >
             <ColorDot color="" className="size-4" />
           </Button>
-        </div>
+        </fieldset>
       </PopoverContent>
     </Popover>
   );

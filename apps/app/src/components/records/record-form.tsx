@@ -65,14 +65,17 @@ export function RecordForm({
                     {field.label}
                     {field.required && <span aria-hidden> *</span>}
                   </FieldLabel>
-                  {field.type === 'USER' && field.config.many ? (
+                  {(field.type === 'USER' || field.type === 'ENUM') && field.config.many ? (
                     <fieldset
                       aria-labelledby={`${inputId}-label`}
                       aria-describedby={common['aria-describedby']}
                       aria-invalid={common['aria-invalid']}
                       className="flex flex-col gap-1.5 border-0 p-0"
                     >
-                      {members.map((member) => {
+                      {(field.type === 'ENUM'
+                        ? (field.config.options ?? []).map((option) => ({ value: option, label: option }))
+                        : members
+                      ).map((member) => {
                         const chosen = Array.isArray(value) && value.includes(member.value);
                         return (
                           <label key={member.value} className="flex items-center gap-2 text-sm">

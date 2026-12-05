@@ -50,6 +50,10 @@ const contact: ObjectDef = {
     field('tier', 'Tier', 'ENUM', { filterable: true, config: { options: ['gold', 'silver'] } }),
     field('manager', 'Manager', 'USER', { filterable: true, config: { many: false } }),
     field('engineers', 'Engineers', 'USER', { config: { many: true } }),
+    field('topics', 'Topics', 'ENUM', {
+      filterable: true,
+      config: { options: ['sales', 'support'], colors: { sales: 'red' }, many: true },
+    }),
     field('renewal', 'Renewal date', 'TIMESTAMP'),
     field('vip', 'VIP', 'BOOLEAN'),
   ],
@@ -638,7 +642,7 @@ describe('RecordsView', () => {
     expect(await screen.findByRole('button', { name: 'All (2)' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ada' })).toBeTruthy();
     expect(screen.getByText('Lovelace')).toBeTruthy();
-    expect((screen.getAllByLabelText('Stage')[0] as HTMLSelectElement).value).toBe('customer');
+    expect(screen.getAllByLabelText(/^Stage of /)[0].textContent).toBe('customer');
     expect(screen.getByText('1200.5')).toBeTruthy();
   });
 
@@ -716,6 +720,27 @@ describe('RecordsView', () => {
         (c) => c.init?.method === 'POST' && c.path.endsWith('/records'),
       );
       expect(post?.init?.json).toMatchObject({ properties: { first_name: 'Linus' } });
+    });
+
+    it('lists the choices of a multiple-choice field as checkboxes in the form', async () => {
+      const backend = fakeBackend([grace()], { needsForm: true });
+      render(<RecordsView object="contact" />);
+      await waitFor(() => fireEvent.click(screen.getByRole('button', { name: 'Add contact' })));
+
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText(/First name/), { target: { value: 'Linus' } });
+      fireEvent.change(within(dialog).getByLabelText(/Last name/), { target: { value: 'Test' } });
+      fireEvent.click(within(dialog).getByLabelText('sales'));
+      fireEvent.click(within(dialog).getByLabelText('support'));
+      fireEvent.click(within(dialog).getByLabelText('sales')); // dropped again
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+      await waitFor(() =>
+        expect(
+          backend.calls.find((c) => c.init?.method === 'POST' && c.path.endsWith('/records'))?.init
+            ?.json,
+        ).toMatchObject({ properties: { topics: ['support'] } }),
+      );
     });
 
     it('is added in the form when the object needs more than its first field', async () => {
@@ -1828,12 +1853,13 @@ describe('RecordsView', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('changes a choice from its select', async () => {
+    it('changes a choice from its list, and shows it in its colour', async () => {
       const backend = fakeBackend([ada()]);
       render(<RecordsView object="contact" />);
       await screen.findByText('Lovelace');
 
-      fireEvent.change(await screen.findByLabelText('Stage'), { target: { value: 'lead' } });
+      fireEvent.click(await screen.findByRole('button', { name: /^Stage of / }));
+      fireEvent.click(await screen.findByRole('button', { name: 'lead' }));
 
       await waitFor(() =>
         expect(backend.calls.find((c) => c.init?.method === 'PATCH')?.init?.json).toEqual({
@@ -1841,7 +1867,39 @@ describe('RecordsView', () => {
         }),
       );
       await waitFor(() =>
-        expect((screen.getByLabelText('Stage') as HTMLSelectElement).value).toBe('lead'),
+        expect(screen.getByRole('button', { name: /^Stage of / }).textContent).toBe('lead'),
+      );
+    });
+
+    it('holds several choices in a cell: each is picked or dropped from the list, and Clear empties it', async () => {
+      const backend = fakeBackend([
+        { ...ada(), properties: { ...ada().properties, topics: ['support'] } },
+      ]);
+      render(<RecordsView object="contact" />);
+      await screen.findByText('Lovelace');
+
+      const cell = await screen.findByRole('button', { name: /^Topics of / });
+      expect(cell.textContent).toBe('support');
+      fireEvent.click(cell);
+      fireEvent.click(await screen.findByRole('button', { name: 'sales' }));
+      await waitFor(() =>
+        expect(backend.calls.filter((c) => c.init?.method === 'PATCH').at(-1)?.init?.json).toEqual({
+          properties: { topics: ['support', 'sales'] },
+        }),
+      );
+      // The list stays open for another pick, with what is held marked.
+      expect(screen.getByRole('button', { name: 'support' }).getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(screen.getByRole('button', { name: 'support' }));
+      await waitFor(() =>
+        expect(backend.calls.filter((c) => c.init?.method === 'PATCH').at(-1)?.init?.json).toEqual({
+          properties: { topics: ['sales'] },
+        }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+      await waitFor(() =>
+        expect(backend.calls.filter((c) => c.init?.method === 'PATCH').at(-1)?.init?.json).toEqual({
+          properties: { topics: null },
+        }),
       );
     });
 
