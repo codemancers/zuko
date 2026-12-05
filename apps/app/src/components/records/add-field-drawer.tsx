@@ -47,16 +47,6 @@ const BLANK: NewField = {
   many: false,
 };
 const TYPES = Object.keys(FIELD_TYPE_LABELS) as FieldType[];
-/** What the type list offers: a choice field is offered as one choice or several, which are one type and a setting. */
-const TYPE_OPTIONS = TYPES.flatMap((type) =>
-  type === 'ENUM'
-    ? [
-        { value: 'ENUM', label: 'Single choice' },
-        { value: 'ENUM_MANY', label: 'Multiple choice' },
-      ]
-    : [{ value: type, label: FIELD_TYPE_LABELS[type] }],
-);
-
 /** The drawer for adding a field to an object. The new field appears as a column straight away. */
 export function AddFieldDrawer({
   object,
@@ -183,16 +173,14 @@ export function AddFieldDrawer({
                   <FieldLabel htmlFor="add-field-type">Field type</FieldLabel>
                   <NativeSelect
                     id="add-field-type"
-                    value={several ? 'ENUM_MANY' : field.type}
+                    value={field.type}
                     onChange={(event) =>
-                      event.target.value === 'ENUM_MANY'
-                        ? change({ type: 'ENUM', many: true })
-                        : change({ type: event.target.value as FieldType, many: false })
+                      change({ type: event.target.value as FieldType, many: false })
                     }
                   >
-                    {TYPE_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
+                    {TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {FIELD_TYPE_LABELS[type]}
                       </option>
                     ))}
                   </NativeSelect>
@@ -285,6 +273,15 @@ export function AddFieldDrawer({
               )}
               {field.type === 'ENUM' && (
                 <Field>
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input
+                      type="checkbox"
+                      checked={field.many}
+                      onChange={(e) => change({ many: e.target.checked })}
+                      className="size-4 accent-primary"
+                    />
+                    Allow selecting multiple options
+                  </label>
                   <FieldLabel htmlFor="add-field-options">Options *</FieldLabel>
                   <ChoiceEditor
                     id="add-field-options"

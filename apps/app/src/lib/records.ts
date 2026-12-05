@@ -278,17 +278,14 @@ export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   NUMBER: 'Number',
   BOOLEAN: 'Yes / no',
   TIMESTAMP: 'Date',
-  ENUM: 'Single choice',
+  ENUM: 'Choice',
   LINK: 'Link',
   USER: 'Member',
   FILE: 'File',
 };
 
-/** What a field's type is called: a choice field says whether it holds one choice or several. */
-export const fieldTypeLabel = (field: Pick<FieldDef, 'type' | 'config'>) =>
-  field.type === 'ENUM' && field.config.many === true
-    ? 'Multiple choice'
-    : FIELD_TYPE_LABELS[field.type];
+/** What a field's type is called. */
+export const fieldTypeLabel = (field: Pick<FieldDef, 'type'>) => FIELD_TYPE_LABELS[field.type];
 
 /** A field's key from its label: lowercase letters, digits and underscores, starting with a letter. */
 export function keyFromLabel(label: string): string {

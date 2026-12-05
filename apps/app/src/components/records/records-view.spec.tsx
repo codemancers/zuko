@@ -1639,10 +1639,11 @@ describe('RecordsView', () => {
       const backend = fakeBackend([ada()], { admin: true });
       render(<RecordsView object="contact" />);
       const dialog = await openField('Stage');
-      const type = (await within(dialog).findByLabelText('Field type')) as HTMLSelectElement;
-      expect(type.disabled).toBe(false); // the type itself is fixed, but how many it holds is not
-      expect(type.value).toBe('one');
-      fireEvent.change(type, { target: { value: 'many' } });
+      const type = (await within(dialog).findByLabelText('Field type')) as HTMLInputElement;
+      expect([type.value, type.disabled]).toEqual(['Choice', true]); // the type is fixed
+      const several = within(dialog).getByLabelText('Allow selecting multiple options') as HTMLInputElement;
+      expect(several.checked).toBe(false);
+      fireEvent.click(several);
       expect(within(dialog).getByLabelText('Searchable')).toBeTruthy();
       fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
       await waitFor(() =>
@@ -1776,17 +1777,18 @@ describe('RecordsView', () => {
       );
     });
 
-    it('offers a choice as one or several, and adds one that holds several', async () => {
+    it('offers one Choice type with a box for several, and adds one that holds several', async () => {
       const backend = fakeBackend([ada()], { admin: true });
       render(<RecordsView object="contact" />);
       await waitFor(() => fireEvent.click(screen.getByRole('button', { name: 'Add field' })));
       const dialog = await screen.findByRole('dialog');
       const type = within(dialog).getByLabelText('Field type') as HTMLSelectElement;
       expect(Array.from(type.options).map((o) => o.text)).toEqual(
-        expect.arrayContaining(['Single choice', 'Multiple choice', 'Member']),
+        expect.arrayContaining(['Choice', 'Member']),
       );
       fireEvent.change(within(dialog).getByLabelText(/Field title/), { target: { value: 'Topics' } });
-      fireEvent.change(type, { target: { value: 'ENUM_MANY' } });
+      fireEvent.change(type, { target: { value: 'ENUM' } });
+      fireEvent.click(within(dialog).getByLabelText('Allow selecting multiple options'));
       expect(within(dialog).getByLabelText('Searchable')).toBeTruthy(); // several cannot be sorted
       expect(within(dialog).queryByLabelText(/Each value can be used once/)).toBeNull();
       fireEvent.change(within(dialog).getByLabelText('Choice 1'), { target: { value: 'sales' } });

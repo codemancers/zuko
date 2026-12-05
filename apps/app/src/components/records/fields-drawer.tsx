@@ -117,34 +117,9 @@ function EditField({
               </Field>
               <Field>
                 <FieldLabel htmlFor="edit-field-type">Field type</FieldLabel>
-                {field.type === 'ENUM' ? (
-                  // The type of a choice field cannot change, but how many it holds can.
-                  <NativeSelect
-                    id="edit-field-type"
-                    value={edit.many ? 'many' : 'one'}
-                    onChange={(event) => change({ many: event.target.value === 'many' })}
-                  >
-                    <option value="one">Single choice</option>
-                    <option value="many">Multiple choice</option>
-                  </NativeSelect>
-                ) : (
-                  <Input id="edit-field-type" value={fieldTypeLabel(field)} disabled readOnly />
-                )}
+                <Input id="edit-field-type" value={fieldTypeLabel(field)} disabled readOnly />
               </Field>
             </div>
-            {field.type === 'ENUM' && (
-              <>
-                <p className="-mt-2 text-xs text-muted-foreground">
-                  Going from multiple to single is only possible when no record holds more than one
-                  choice.
-                </p>
-                {problem && manyProblem && (
-                  <p role="alert" className="-mt-2 text-xs text-destructive">
-                    {problem.message}
-                  </p>
-                )}
-              </>
-            )}
             <Field>
               <FieldLabel htmlFor="edit-field-name">Key</FieldLabel>
               <Input id="edit-field-name" value={field.name} disabled readOnly />
@@ -192,6 +167,23 @@ function EditField({
             )}
             {field.type === 'ENUM' && (
               <Field>
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={edit.many}
+                    onChange={(e) => change({ many: e.target.checked })}
+                    className="size-4 accent-primary"
+                  />
+                  Allow selecting multiple options
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  Turning this off is only possible when no record holds more than one choice.
+                </p>
+                {problem && manyProblem && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {problem.message}
+                  </p>
+                )}
                 <FieldLabel htmlFor="edit-field-options">Options *</FieldLabel>
                 <ChoiceEditor
                   id="edit-field-options"

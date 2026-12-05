@@ -509,9 +509,9 @@ describe('link filters in the URL', () => {
 });
 
 describe('fieldTypeLabel', () => {
-  it('tells one choice from several, and names the other types plainly', () => {
-    expect(fieldTypeLabel(field('stage', 'ENUM', { config: { options: ['a'] } }))).toBe('Single choice');
-    expect(fieldTypeLabel(field('tags', 'ENUM', { config: { options: ['a'], many: true } }))).toBe('Multiple choice');
+  it('names the types plainly, a choice field the same whether it holds one or several', () => {
+    expect(fieldTypeLabel(field('stage', 'ENUM', { config: { options: ['a'] } }))).toBe('Choice');
+    expect(fieldTypeLabel(field('tags', 'ENUM', { config: { options: ['a'], many: true } }))).toBe('Choice');
     expect(fieldTypeLabel(field('owner', 'USER'))).toBe('Member');
   });
 });
