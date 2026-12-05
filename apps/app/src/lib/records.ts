@@ -279,7 +279,7 @@ export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   BOOLEAN: 'Yes / no',
   TIMESTAMP: 'Date',
   ENUM: 'Choice',
-  LINK: 'Link',
+  LINK: 'Records',
   USER: 'Member',
   FILE: 'File',
 };
