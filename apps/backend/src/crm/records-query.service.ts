@@ -13,6 +13,8 @@ import {
   filterSql,
   linkFieldsIn,
   linksFrom,
+  REVERSE_PREFIX,
+  reverseKindsIn,
   orderSql,
   resolveColumn,
   type FilterGroup,
@@ -145,7 +147,30 @@ export class RecordsQueryService {
     const other = await this.schema.loadObject(tx, ctx, target);
     const scopes = await resolveScopes(tx, ctx, other.id, 'read');
     const visible = Prisma.sql`r."object_type_id" = ${other.id} AND ${visibilitySql(ctx, scopes, 'read')}`;
-    return { other, target: { definitionId: definition.id, visible } satisfies LinkTarget };
+    return { other, target: { definitionId: definition.id, visible } as LinkTarget };
+  }
+
+  /**
+   * What a filter on the other side of a link needs: the definition, with the links running towards
+   * this object, and the records on the holding side the caller may see.
+   */
+  private async reverseTarget(
+    tx: TenantTransaction,
+    ctx: RequestContext,
+    object: ObjectWithFields,
+    name: string,
+  ) {
+    const definition = await tx.associationDefinition.findFirst({
+      where: { organizationId: ctx.organizationId, name, isActive: true, targetObjectTypeId: object.id },
+      select: { id: true, sourceObjectTypeId: true },
+    });
+    if (!definition) return undefined;
+    const sourceType = await tx.objectType.findUnique({ where: { id: definition.sourceObjectTypeId } });
+    if (!sourceType) return undefined;
+    const other = await this.schema.loadObject(tx, ctx, sourceType.slug);
+    const scopes = await resolveScopes(tx, ctx, other.id, 'read');
+    const visible = Prisma.sql`r."object_type_id" = ${other.id} AND ${visibilitySql(ctx, scopes, 'read')}`;
+    return { other, target: { definitionId: definition.id, visible, reverse: true } satisfies LinkTarget };
   }
 
   /** The link targets of every link field the filters ask about, for `filterSql`. */
@@ -160,6 +185,10 @@ export class RecordsQueryService {
       const found = await this.linkTarget(tx, ctx, object, field);
       if (found) targets.set(field.name, found.target);
     }
+    for (const name of reverseKindsIn(groups)) {
+      const found = await this.reverseTarget(tx, ctx, object, name);
+      if (found) targets.set(`${REVERSE_PREFIX}${name}`, found.target);
+    }
     return targets;
   }
 
@@ -171,15 +200,19 @@ export class RecordsQueryService {
     field: Pick<FieldDef, 'name' | 'config'>,
     where: Prisma.Sql,
   ) {
-    const found = await this.linkTarget(tx, ctx, object, field);
+    const found = field.name.startsWith(REVERSE_PREFIX)
+      ? await this.reverseTarget(tx, ctx, object, field.name.slice(REVERSE_PREFIX.length))
+      : await this.linkTarget(tx, ctx, object, field);
     if (!found) {
       throw validationFailed([
         { field: field.name, code: 'INVALID_FIELD', message: 'This field cannot be used for a column filter' },
       ]);
     }
+    // The records on the far side of the link: its target, or for the reverse side its source.
+    const far = Prisma.raw(found.target.reverse ? '"source_id"' : '"target_id"');
     const counts = await tx.$queryRaw<{ id: bigint | null; count: bigint }[]>(Prisma.sql`
-      SELECT l."target_id" AS id, count(*) AS count FROM object_record r
-      LEFT JOIN LATERAL (SELECT a."target_id" FROM association a WHERE ${linksFrom(found.target)}) l ON TRUE
+      SELECT l.${far} AS id, count(*) AS count FROM object_record r
+      LEFT JOIN LATERAL (SELECT a.${far} FROM association a WHERE ${linksFrom(found.target)}) l ON TRUE
       WHERE ${where}
       GROUP BY 1 ORDER BY count DESC, id ASC NULLS FIRST LIMIT 1001`);
     const rows = await tx.objectRecord.findMany({
@@ -208,7 +241,10 @@ export class RecordsQueryService {
     assertCan(ctx, { record: ['read'] }, 'view records');
     return this.records.tenant(ctx, async (tx) => {
       const object = await this.schema.loadObject(tx, ctx, objectName);
-      const field = object.fields.find((candidate) => candidate.name === input.field);
+      // The other side of a link has no field of its own to name: it is `reverse:<kind of link>`.
+      const field = input.field.startsWith(REVERSE_PREFIX)
+        ? ({ name: input.field, type: 'LINK', sensitive: false, config: {} } as unknown as FieldDef)
+        : object.fields.find((candidate) => candidate.name === input.field);
       if (!field || field.sensitive) {
         throw validationFailed([
           {

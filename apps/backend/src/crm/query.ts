@@ -1,7 +1,7 @@
 import { Prisma } from '../generated/prisma/client';
 import { validationFailed, type FieldError } from './errors';
 import { parseId } from './ids';
-import { holdsSeveralChoices, holdsSeveralMembers, holdsMany, type FieldDef } from './field-types';
+import { holdsSeveralChoices, holdsSeveralMembers, type FieldDef } from './field-types';
 
 export const OPERATORS = [
   'EQUALS',
@@ -120,6 +120,8 @@ export interface LinkTarget {
   definitionId: bigint;
   /** Which `object_record r` rows the caller may see; a link counts only if it reaches one. */
   visible: Prisma.Sql;
+  /** The links run towards this record (it is their target), such as the deals that name this contact. */
+  reverse?: boolean;
 }
 export type LinkTargets = ReadonlyMap<string, LinkTarget>;
 
@@ -127,10 +129,24 @@ export type LinkTargets = ReadonlyMap<string, LinkTarget>;
  * The condition on an `association a` row for it to be a link of this kind from the record `r` to
  * a record the caller may see. A filter never reveals who is linked to a record outside their scope.
  */
-export const linksFrom = ({ definitionId, visible }: LinkTarget) => Prisma.sql`
+export const linksFrom = ({ definitionId, visible, reverse }: LinkTarget) => Prisma.sql`
   a."organization_id" = r."organization_id" AND a."definition_id" = ${definitionId}
-  AND a."source_id" = r."id"
-  AND a."target_id" IN (SELECT r."id" FROM object_record r WHERE r."deleted_at" IS NULL AND ${visible})`;
+  AND a.${Prisma.raw(reverse ? '"target_id"' : '"source_id"')} = r."id"
+  AND a.${Prisma.raw(reverse ? '"source_id"' : '"target_id"')} IN (SELECT r."id" FROM object_record r WHERE r."deleted_at" IS NULL AND ${visible})`;
+
+/** What a filter on the other side of a link is called: the records that link to this one, by link kind. */
+export const REVERSE_PREFIX = 'reverse:';
+
+/** The kinds of link, seen from the side that does not hold the field, a set of filter groups asks about. */
+export const reverseKindsIn = (groups: readonly FilterGroup[]) => [
+  ...new Set(
+    groups.flatMap((group) =>
+      group.filters
+        .filter((filter) => filter.field_path.startsWith(REVERSE_PREFIX))
+        .map((filter) => filter.field_path.slice(REVERSE_PREFIX.length)),
+    ),
+  ),
+];
 
 /** The link fields a set of filter groups asks about. */
 export const linkFieldsIn = (groups: readonly FilterGroup[], fields: readonly FieldDef[]) =>
@@ -142,11 +158,11 @@ export const linkFieldsIn = (groups: readonly FilterGroup[], fields: readonly Fi
 
 /**
  * A filter on a link field: whether the record is linked to any of some records, or to none.
- * Only the side holding the field can be asked (the reverse side has no field to name).
+ * The side holding the field names it; the other side names the kind of link as `reverse:<name>`.
  */
 function compileLink(
   filter: Filter,
-  field: FieldDef,
+  field: Pick<FieldDef, 'name' | 'sensitive'>,
   targets: LinkTargets,
   errors: FieldError[],
 ): Prisma.Sql {
@@ -160,7 +176,7 @@ function compileLink(
   }
   const linked = (ids?: bigint[]) => Prisma.sql`EXISTS (
     SELECT 1 FROM association a WHERE ${linksFrom(target)}
-      ${ids ? Prisma.sql`AND a."target_id" = ANY(${ids}::bigint[])` : Prisma.empty})`;
+      ${ids ? Prisma.sql`AND a.${Prisma.raw(target.reverse ? '"source_id"' : '"target_id"')} = ANY(${ids}::bigint[])` : Prisma.empty})`;
   const ids = (values: unknown[]) => values.map((value) => parseId(value));
   switch (filter.operator) {
     case 'IS_NULL':
@@ -245,19 +261,19 @@ function compileChoices(filter: Filter, path: string, errors: FieldError[]): Pri
 }
 
 /**
- * A filter on a file field: whether the record holds a file, or none. A file field holds one id, or
- * a list of them, so either shape counts, and an empty list is none.
+ * A filter on a file field: whether the record has a file in it, or none. Files are not kept in the
+ * record's properties but in their own table, one row for each file in each field.
  */
 function compileFile(filter: Filter, field: FieldDef, errors: FieldError[]): Prisma.Sql {
-  const value = Prisma.sql`(r."properties"->${field.name})`;
-  const holdsOne = holdsMany(field)
-    ? Prisma.sql`(jsonb_typeof(${value}) = 'array' AND jsonb_array_length(${value}) > 0)`
-    : Prisma.sql`(jsonb_typeof(${value}) = 'string')`;
+  const holds = Prisma.sql`EXISTS (
+    SELECT 1 FROM record_file rf
+    WHERE rf."organization_id" = r."organization_id" AND rf."record_id" = r."id"
+      AND rf."field_name" = ${field.name})`;
   switch (filter.operator) {
     case 'IS_NULL':
-      return Prisma.sql`NOT COALESCE(${holdsOne}, FALSE)`;
+      return Prisma.sql`NOT ${holds}`;
     case 'IS_NOT_NULL':
-      return Prisma.sql`COALESCE(${holdsOne}, FALSE)`;
+      return holds;
     default:
       errors.push({
         field: filter.field_path,
@@ -339,6 +355,9 @@ function compile(
 ): Prisma.Sql {
   if (filter.field_path === 'assignee') {
     return compileAssignee(filter, errors);
+  }
+  if (filter.field_path.startsWith(REVERSE_PREFIX)) {
+    return compileLink(filter, { name: filter.field_path, sensitive: false }, targets, errors);
   }
   const linkField = fields.find((f) => f.name === filter.field_path && f.type === 'LINK');
   if (linkField) {

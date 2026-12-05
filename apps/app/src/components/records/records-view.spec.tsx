@@ -148,6 +148,10 @@ function fakeBackend(
     failPage?: number;
     admin?: boolean;
     keepChoice?: string;
+    /** Show the link from the side that does not hold its field. */
+    reverseLink?: boolean;
+    /** The object holds the link field itself. */
+    linkField?: boolean;
     needsForm?: boolean;
     holdsOne?: boolean;
     refuseMany?: string;
@@ -188,6 +192,15 @@ function fakeBackend(
   // An object with another required field is added in the form, not as a row.
   if (options.needsForm) state.def.fields[1].required = true;
   if (options.holdsOne) state.def.associations![0].many = false;
+  // The link is seen from the other side: the object it points at, which holds no field for it.
+  // The field that holds the link, which a link column's Settings opens.
+  if (options.linkField)
+    state.def.fields.push(
+      field('companies', 'Companies', 'LINK', {
+        config: { link: 'contact_company', target: 'company', many: true },
+      }),
+    );
+  if (options.reverseLink) Object.assign(state.def.associations![0], { side: 'reverse', field: null });
   const companyRow = (c: { id: string; name: string }): RecordRow => ({
     ...row({ name: c.name }, c.id),
     object: 'company',
@@ -1583,6 +1596,41 @@ describe('RecordsView', () => {
       const dialog = await screen.findByRole('dialog');
       expect(((await within(dialog).findByLabelText(/Field title/)) as HTMLInputElement).value).toBe(
         'Last name',
+      );
+    });
+
+    it('keeps who made a record, and when, hidden until they are turned on', async () => {
+      fakeBackend([ada()], { admin: true });
+      render(<RecordsView object="contact" />);
+      expect(await screen.findByRole('columnheader', { name: /Owner/ })).toBeTruthy();
+      for (const name of [/Created by/, /Updated by/, /^Created$/, /^Updated$/])
+        expect(screen.queryByRole('columnheader', { name })).toBeNull();
+    });
+
+    it('has Settings on a link column that opens the link field, on the side that holds it', async () => {
+      fakeBackend([ada()], { admin: true });
+      render(<RecordsView object="contact" />);
+      await openSettings('Companies');
+      expect(navigation.params.get('edit_field')).toBe('companies');
+    });
+
+    it('sends the other side of a link to the object that holds its field', async () => {
+      fakeBackend([ada()], { admin: true, reverseLink: true });
+      render(<RecordsView object="contact" />);
+      await openSettings('Companies');
+      // Off to the object the link points from. (Nothing here holds a field for it, so it stays.)
+      expect(navigation.pathname).toBe('/records/company');
+    });
+
+    it('opens the field that holds a link when arriving from the other side of it', async () => {
+      fakeBackend([ada()], { admin: true, linkField: true });
+      navigation.reset('edit_link=contact_company');
+      render(<RecordsView object="contact" />);
+      await waitFor(() => expect(navigation.params.get('edit_field')).toBe('companies'));
+      expect(navigation.params.get('edit_link')).toBeNull();
+      const dialog = await screen.findByRole('dialog');
+      expect(((await within(dialog).findByLabelText(/Field title/)) as HTMLInputElement).value).toBe(
+        'Companies',
       );
     });
 

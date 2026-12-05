@@ -47,11 +47,17 @@ const resolve = <T>(updater: Updater<T>, current: T) =>
  *   const sheet = useSheet({ ..., ...layout.options });
  *   useEffect(() => layout.bind(sheet.table), [layout.bind, sheet.table]);
  *
+ * `hidden` are columns that start out hidden, such as ones there to be turned on when wanted.
+ *
  * `ready` is false until the saved layout has arrived; show the sheet's loading state meanwhile.
  * A layout that cannot be loaded or saved never gets in the way: the sheet carries on with the
  * layout it has.
  */
-export function useSheetLayout(sheetKey: string, fixed: readonly string[] = NO_FIXED) {
+export function useSheetLayout(
+  sheetKey: string,
+  fixed: readonly string[] = NO_FIXED,
+  hidden: readonly string[] = NO_FIXED,
+) {
   const client = useQueryClient();
   const query = useQuery(sheetLayoutQuery(sheetKey));
   const ready = !query.isPending;
@@ -73,7 +79,7 @@ export function useSheetLayout(sheetKey: string, fixed: readonly string[] = NO_F
   // Start from what was saved, once it has arrived (or failed to): adjusted while rendering, so
   // the sheet's first frame already has the layout.
   if (ready && seeded !== sheetKey) {
-    const start = fromLayout(query.data?.layout, fixed);
+    const start = fromLayout(query.data?.layout, fixed, hidden);
     setSeeded(sheetKey);
     setOrder(start.columnOrder);
     setVisibility(start.columnVisibility);
@@ -191,7 +197,7 @@ export function useSheetLayout(sheetKey: string, fixed: readonly string[] = NO_F
     const fresh = await client
       .fetchQuery({ ...sheetLayoutQuery(sheetKey), staleTime: 0 })
       .catch(() => null);
-    const start = fromLayout(fresh?.layout, fixed);
+    const start = fromLayout(fresh?.layout, fixed, hidden);
     seeding.current = true;
     setOrder(start.columnOrder);
     setVisibility(start.columnVisibility);
@@ -199,7 +205,7 @@ export function useSheetLayout(sheetKey: string, fixed: readonly string[] = NO_F
     tableRef.current?.setColumnSizing(start.columnSizing);
     seeding.current = false;
     setOwn(false);
-  }, [client, sheetKey, fixed]);
+  }, [client, sheetKey, fixed, hidden]);
 
   return { ready, own, options, bind, reset };
 }

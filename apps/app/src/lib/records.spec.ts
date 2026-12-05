@@ -1,6 +1,7 @@
 import {
   columnsFor,
   editableFields,
+  filterFieldsOf,
   emptyValues,
   formatValue,
   describeFilter,
@@ -587,5 +588,47 @@ describe('range and people filters in a URL', () => {
     ]);
     expect(describeFilter(held, kept[0])).toBe('contract has a file');
     expect(describeFilter(held, kept[1])).toBe('contract has no file');
+  });
+});
+
+describe('filter fields', () => {
+  const object = {
+    fields: [field('name', 'TEXT', { filterable: true })],
+    associations: [
+      { name: 'deal_contact', label: 'Deals', singular_label: 'Deal', target: 'deal', many: true, side: 'reverse' as const, field: null },
+      { name: 'contact_company', label: 'Company', singular_label: 'Company', target: 'company', many: false, side: 'forward' as const, field: 'company' },
+    ],
+  };
+
+  it('adds when a record was made and changed, and the other side of each link', () => {
+    const named = filterFieldsOf(object).map((f) => [f.name, f.type, f.label]);
+    expect(named).toEqual([
+      ['name', 'TEXT', 'name'],
+      ['created_at', 'TIMESTAMP', 'Created'],
+      ['updated_at', 'TIMESTAMP', 'Updated'],
+      ['reverse:deal_contact', 'LINK', 'Deals'],
+    ]);
+  });
+
+  it('lets a URL filter by them, and says them in words', () => {
+    const fields = filterFieldsOf(object);
+    const kept = parseFilters(
+      [
+        'reverse:deal_contact~IN~["4"]',
+        'reverse:deal_contact~IS_NULL~',
+        'created_at~GREATER_THAN_OR_EQUAL_TO~2026-12-01T00:00:00.000Z',
+        'reverse:nothing~IS_NULL~',
+      ],
+      fields,
+    );
+    expect(kept.map((f) => `${f.field} ${f.op}`)).toEqual([
+      'reverse:deal_contact IN',
+      'reverse:deal_contact IS_NULL',
+      'created_at GREATER_THAN_OR_EQUAL_TO',
+    ]);
+    expect(describeFilter(fields, kept[0], {}, { 'reverse:deal_contact': { '4': 'Big deal' } })).toBe(
+      'Deals is any of Big deal',
+    );
+    expect(describeFilter(fields, kept[2])).toMatch(/^Created is on or after \d+ \w+ 2026$/);
   });
 });

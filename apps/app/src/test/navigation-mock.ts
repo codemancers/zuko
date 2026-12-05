@@ -29,6 +29,10 @@ export const navigation = {
   get search() {
     return state.search;
   },
+  /** The path now. */
+  get pathname() {
+    return state.pathname;
+  },
   get params() {
     return new URLSearchParams(state.search);
   },

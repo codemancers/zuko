@@ -50,6 +50,7 @@ export const recordDto = (object: ObjectWithFields, r: ObjectRecord, files: Reco
   owner_id: r.ownerId === null ? null : String(r.ownerId),
   team_id: r.teamId === null ? null : String(r.teamId),
   created_by: r.createdBy === null ? null : String(r.createdBy),
+  updated_by: r.updatedBy === null ? null : String(r.updatedBy),
   created_at: r.createdAt.toISOString(),
   updated_at: r.updatedAt.toISOString(),
 });

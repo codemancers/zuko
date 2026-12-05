@@ -62,6 +62,49 @@ export interface AssociationDef {
   field: string | null;
 }
 
+/** What a filter on the other side of a link is called: `reverse:<the link's name>`. */
+export const REVERSE_PREFIX = 'reverse:';
+
+/**
+ * The fields a filter can name: the object's own, and one for each kind of link that points at it,
+ * such as the deals that name a contact. The latter are not fields of the object, but they are
+ * asked like a Records field, so a filter treats them the same.
+ */
+export const filterFieldsOf = (def: Pick<ObjectDef, 'fields' | 'associations'>): FieldDef[] => [
+  ...def.fields,
+  // When a record was made and last changed: every record has them, and a date filter asks them.
+  ...(['created_at', 'updated_at'] as const).map(
+    (name): FieldDef => ({
+      name,
+      label: name === 'created_at' ? 'Created' : 'Updated',
+      type: 'TIMESTAMP',
+      required: false,
+      unique: false,
+      filterable: true,
+      read_only: true,
+      sensitive: false,
+      max_length: null,
+      config: {},
+    }),
+  ),
+  ...(def.associations ?? [])
+    .filter((kind) => kind.side === 'reverse')
+    .map(
+      (kind): FieldDef => ({
+        name: `${REVERSE_PREFIX}${kind.name}`,
+        label: kind.label,
+        type: 'LINK',
+        required: false,
+        unique: false,
+        filterable: true,
+        read_only: true,
+        sensitive: false,
+        max_length: null,
+        config: { link: kind.name, target: kind.target, many: true },
+      }),
+    ),
+];
+
 /** A record seen as a link: enough to show it. */
 export interface Linked {
   id: string;
@@ -76,6 +119,8 @@ export interface RecordRow {
   properties: Record<string, unknown>;
   owner_id: string | null;
   team_id: string | null;
+  created_by?: string | null;
+  updated_by?: string | null;
   created_at: string;
   updated_at: string;
   /** Who it is linked to, by kind of record. Only on lists that ask for it. */
@@ -553,6 +598,8 @@ export const PEOPLE_FILTERS = [
   { column: 'record_owner', field: 'owner_id', label: 'Owner', none: 'No owner', of: 'members' },
   { column: 'record_team', field: 'team_id', label: 'Team', none: 'No team', of: 'teams' },
   { column: 'assignees', field: 'assignee', label: 'Assigned', none: 'Nobody', of: 'members' },
+  { column: 'record_created_by', field: 'created_by', label: 'Created by', none: 'Unknown', of: 'members' },
+  { column: 'record_updated_by', field: 'updated_by', label: 'Updated by', none: 'Unknown', of: 'members' },
 ] as const;
 
 const multi: { op: FilterOp; label: string } = { op: 'IN', label: 'is any of' };
