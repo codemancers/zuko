@@ -1,0 +1,176 @@
+diff --git a/dist/ui/icons.d.ts b/dist/ui/icons.d.ts
+index c9969a5eec524413bcfed05ab4fbe6cad2746073..f4a5d16e9e0f9cd2aebc3860be367be0b728abcd 100644
+--- a/dist/ui/icons.d.ts
++++ b/dist/ui/icons.d.ts
+@@ -28,6 +28,7 @@ export declare const TriangleAlert: (props: IconProps) => import("react/jsx-runt
+ export declare const ArrowUpRight: (props: IconProps) => import("react/jsx-runtime").JSX.Element;
+ export declare const PanelRight: (props: IconProps) => import("react/jsx-runtime").JSX.Element;
+ export declare const GripVertical: (props: IconProps) => import("react/jsx-runtime").JSX.Element;
++export declare const PinIcon: (props: IconProps) => import("react/jsx-runtime").JSX.Element;
+ export declare const Ellipsis: (props: IconProps) => import("react/jsx-runtime").JSX.Element;
+ export declare const Columns3: (props: IconProps) => import("react/jsx-runtime").JSX.Element;
+ export {};
+diff --git a/dist/ui/icons.js b/dist/ui/icons.js
+index fa4c6267c088f07d44f1a55b900280a381f81cc9..6d7ac76c7d76b3364929429e71fbd774baea686a 100644
+--- a/dist/ui/icons.js
++++ b/dist/ui/icons.js
+@@ -23,5 +23,6 @@ export const TriangleAlert = lucide(_jsxs(_Fragment, { children: [_jsx("path", {
+ export const ArrowUpRight = lucide(_jsxs(_Fragment, { children: [_jsx("path", { d: "M7 7h10v10" }), _jsx("path", { d: "M7 17 17 7" })] }));
+ export const PanelRight = lucide(_jsxs(_Fragment, { children: [_jsx("rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }), _jsx("path", { d: "M15 3v18" })] }));
+ export const GripVertical = lucide(_jsxs(_Fragment, { children: [_jsx("circle", { cx: "9", cy: "12", r: "1" }), _jsx("circle", { cx: "9", cy: "5", r: "1" }), _jsx("circle", { cx: "9", cy: "19", r: "1" }), _jsx("circle", { cx: "15", cy: "12", r: "1" }), _jsx("circle", { cx: "15", cy: "5", r: "1" }), _jsx("circle", { cx: "15", cy: "19", r: "1" })] }));
++export const PinIcon = lucide(_jsxs(_Fragment, { children: [_jsx("path", { d: "M12 17v5" }), _jsx("path", { d: "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" })] }));
+ export const Ellipsis = lucide(_jsxs(_Fragment, { children: [_jsx("circle", { cx: "12", cy: "12", r: "1" }), _jsx("circle", { cx: "19", cy: "12", r: "1" }), _jsx("circle", { cx: "5", cy: "12", r: "1" })] }));
+ export const Columns3 = lucide(_jsxs(_Fragment, { children: [_jsx("rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }), _jsx("path", { d: "M9 3v18" }), _jsx("path", { d: "M15 3v18" })] }));
+diff --git a/dist/ui/labels.d.ts b/dist/ui/labels.d.ts
+index affe578e83cec7e9563ce52c64c35c11fe2699ab..d4e179a7f40feb237810eed8c3904d4846ae6c70 100644
+--- a/dist/ui/labels.d.ts
++++ b/dist/ui/labels.d.ts
+@@ -20,6 +20,8 @@ export type SheetLabels = {
+     /** The column menu's items. */
+     pinColumn: string;
+     unpinColumn: string;
++    /** Read out after the name of a pinned column. */
++    pinnedColumn: string;
+     hideColumn: string;
+     /** Names `SheetColumnsMenu`'s button, and the list it opens. */
+     columns: string;
+diff --git a/dist/ui/labels.js b/dist/ui/labels.js
+index 8bd6aec856031ac392fe39550a2ad27a1396957f..3ef459c4e1c3fa3884c1f133e4586ccaf8894e54 100644
+--- a/dist/ui/labels.js
++++ b/dist/ui/labels.js
+@@ -12,6 +12,7 @@ export const defaultSheetLabels = {
+     columnMenu: (column) => `${column} options`,
+     pinColumn: 'Pin column',
+     unpinColumn: 'Unpin column',
++    pinnedColumn: 'Pinned',
+     hideColumn: 'Hide column',
+     columns: 'Columns',
+     filtered: '(filtered)',
+diff --git a/dist/ui/sheet-column-filter.js b/dist/ui/sheet-column-filter.js
+index 747332a14a010fe8a706a60bdf56e45756a5e55e..6204beac06f3b972c79ea73020d64c7dfce15173 100644
+--- a/dist/ui/sheet-column-filter.js
++++ b/dist/ui/sheet-column-filter.js
+@@ -57,6 +57,14 @@ export function SheetColumnFilter({ column, kind, label, }) {
+                                 close();
+                             }, className: "mt-2 text-xs text-sheet-link hover:text-sheet-link-hover dark:text-sheet-link-dark dark:hover:text-sheet-link-hover-dark", children: labels.clearFilter }))] })) })] }));
+ }
++/** The filter's controls and its clear link, for a menu that hosts them. */
++export function SheetColumnFilterBody({ column, kind, label, close, }) {
++    const labels = useSheetLabels();
++    return (_jsxs(_Fragment, { children: [kind === 'text' ? (_jsx(TextFilter, { column: column, label: label, close: close })) : (_jsx(ValuesFilter, { column: column })), column.getIsFiltered() && (_jsx("button", { type: "button", onClick: () => {
++                        column.setFilterValue(undefined);
++                        close();
++                    }, className: "mt-2 text-xs text-sheet-link hover:text-sheet-link-hover dark:text-sheet-link-dark dark:hover:text-sheet-link-hover-dark", children: labels.clearFilter }))] }));
++}
+ function TextFilter({ column, label, close, }) {
+     const labels = useSheetLabels();
+     const name = labels.filterText(label);
+diff --git a/dist/ui/sheet-column-menu.js b/dist/ui/sheet-column-menu.js
+index 1d8d79786b599d4d22cdb101b86b28ac0a41f212..b31f28c4a5c5968bbd15bd2f5e6082228555acc2 100644
+--- a/dist/ui/sheet-column-menu.js
++++ b/dist/ui/sheet-column-menu.js
+@@ -5,16 +5,21 @@ import { columnLabel } from './column-order.js';
+ import { cx } from './cx.js';
+ import { Ellipsis } from './icons.js';
+ import { useSheetLabels } from './labels.js';
++import { SheetColumnFilterBody } from './sheet-column-filter.js';
+ /**
+  * A header's menu of things to do with its column: pin it, unpin it or hide
+  * it. A native popover, like the filter's and the move handle's.
+  */
+-export function SheetColumnMenu({ column, canPin, canHide, buttonRef: button, }) {
++export function SheetColumnMenu({ column, canPin, canHide, filterKind, label, buttonRef: button, }) {
+     const labels = useSheetLabels();
+     const id = useId();
+     const anchor = `--sheet-column-menu-${id.replace(/[^\w-]/g, '')}`;
+     const panel = useRef(null);
+     const [open, setOpen] = useState(false);
++    // The menu, or the column's filter shown in its place.
++    const [view, setView] = useState('menu');
++    const filtered = column.getIsFiltered();
++    const extra = column.columnDef.meta?.menuItems ?? [];
+     const name = labels.columnMenu(columnLabel(column));
+     const pinned = column.getIsPinned() !== false;
+     // Pinning and unpinning re-render the header, and React may move this
+@@ -28,6 +33,10 @@ export function SheetColumnMenu({ column, canPin, canHide, buttonRef: button, })
+         button.current?.focus({ preventScroll: true });
+     });
+     const items = [
++        filterKind && {
++            label: labels.filter(label),
++            onClick: () => setView('filter'),
++        },
+         canPin && {
+             label: pinned ? labels.unpinColumn : labels.pinColumn,
+             onClick: () => {
+@@ -53,10 +62,23 @@ export function SheetColumnMenu({ column, canPin, canHide, buttonRef: button, })
+                 column.toggleVisibility(false);
+             },
+         },
+-    ].filter((item) => item !== false);
+-    return (_jsxs(_Fragment, { children: [_jsx("button", { ref: button, type: "button", "data-sheet-column-menu": "", popoverTarget: id, "aria-label": name, style: { anchorName: anchor }, className: cx('inline-flex size-6 items-center justify-center text-sheet-fg/30 hover:text-sheet-fg dark:text-sheet-fg-dark/30 dark:hover:text-sheet-fg-dark', open
++        ...extra.map((item) => ({
++            label: item.label,
++            onClick: () => {
++                panel.current?.hidePopover();
++                item.onClick();
++            },
++        })),
++    ].filter((item) => item);
++    return (_jsxs(_Fragment, { children: [_jsx("button", { ref: button, type: "button", "data-sheet-column-menu": "", popoverTarget: id, "aria-label": name, style: { anchorName: anchor }, className: cx('inline-flex size-6 items-center justify-center', filtered
++                    ? 'text-sheet-accent'
++                    : 'text-sheet-fg/30 hover:text-sheet-fg dark:text-sheet-fg-dark/30 dark:hover:text-sheet-fg-dark', open || filtered
+                     ? 'opacity-100'
+-                    : 'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100'), children: _jsx(Ellipsis, { className: "size-3" }) }), _jsx("div", { ref: panel, id: id, popover: "auto", role: "dialog", "aria-label": name, onToggle: (event) => setOpen(event.newState === 'open'), onKeyDown: (event) => {
++                    : 'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100'), children: _jsx(Ellipsis, { className: "size-3" }) }), _jsx("div", { ref: panel, id: id, popover: "auto", role: "dialog", "aria-label": name, onToggle: (event) => {
++                    setOpen(event.newState === 'open');
++                    if (event.newState !== 'open')
++                        setView('menu');
++                }, onKeyDown: (event) => {
+                     // Closed here and marked handled, as the filter does.
+                     if (event.key !== 'Escape')
+                         return;
+@@ -66,6 +88,6 @@ export function SheetColumnMenu({ column, canPin, canHide, buttonRef: button, })
+                     positionAnchor: anchor,
+                     positionArea: 'block-end span-inline-start',
+                     positionTryFallbacks: 'flip-inline',
+-                }, className: "inset-auto m-0 mt-1 rounded-md border border-sheet-fg/10 bg-sheet-raised p-1 text-sm font-normal text-sheet-fg normal-case shadow-lg dark:border-sheet-fg-dark/10 dark:bg-sheet-raised-dark dark:text-sheet-fg-dark", children: open &&
++                }, className: cx("inset-auto m-0 mt-1 rounded-md border border-sheet-fg/10 bg-sheet-raised text-sm font-normal text-sheet-fg normal-case shadow-lg dark:border-sheet-fg-dark/10 dark:bg-sheet-raised-dark dark:text-sheet-fg-dark", view === 'filter' ? 'w-56 p-2' : 'p-1'), children: open && view === 'filter' ? (_jsx(SheetColumnFilterBody, { column: column, kind: filterKind, label: label, close: () => panel.current?.hidePopover() })) : open &&
+                     items.map((item, index) => (_jsx("button", { type: "button", autoFocus: index === 0, onClick: item.onClick, className: "block w-full rounded px-2 py-1 text-start whitespace-nowrap hover:bg-sheet-fg/5 dark:hover:bg-sheet-fg-dark/5", children: item.label }, item.label))) })] }));
+ }
+diff --git a/dist/ui/sheet-column.js b/dist/ui/sheet-column.js
+index 1c61345071a759f81c8b2358d43707e58de2673b..4cdceb9b5644fcf110c8a8964f3295a6c17ebedb 100644
+--- a/dist/ui/sheet-column.js
++++ b/dist/ui/sheet-column.js
+@@ -1,12 +1,12 @@
+ 'use client';
+ import { jsx as _jsx, Fragment as _Fragment, jsxs as _jsxs } from "react/jsx-runtime";
+-import { ArrowsUpDownIcon, ChevronDownIcon, ChevronUpIcon, FunnelIcon, } from './icons.js';
++import { ArrowsUpDownIcon, ChevronDownIcon, ChevronUpIcon, FunnelIcon, PinIcon, } from './icons.js';
+ import { cx } from './cx.js';
+ import { useContext, useRef, useState } from 'react';
+ import { flexRender, Subscribe, } from '@tanstack/react-table';
+ import { canDropOn, columnLabel, moveTargets, } from './column-order.js';
+ import { useSheetLabels } from './labels.js';
+-import { columnFilterKind, SheetColumnFilter } from './sheet-column-filter.js';
++import { columnFilterKind } from './sheet-column-filter.js';
+ import { SheetColumnMenu } from './sheet-column-menu.js';
+ import { pinnedCell } from './grid.js';
+ import { DraggedColumnContext, SheetColumnMove, useMoveColumn, } from './sheet-column-move.js';
+@@ -50,6 +50,7 @@ export function SheetColumn({ header, isFirstCol, className, enableColumnOrderin
+     // The menu pins only columns outside a group: pinning one column of a
+     // group would split the group's header.
+     const canPin = enableColumnPinning && isLeaf && !column.parent && column.getCanPin();
++    const hasMenuItems = isLeaf && (column.columnDef.meta?.menuItems?.length ?? 0) > 0;
+     const canHide = enableColumnHiding && isLeaf && column.getCanHide();
+     // The column being dragged, when it can land next to this one.
+     const draggedHere = () => {
+@@ -116,7 +117,7 @@ export function SheetColumn({ header, isFirstCol, className, enableColumnOrderin
+             event.preventDefault();
+             setDrop(null);
+             move(table, from, column, dropSide(event));
+-        }, className: cx('group relative flex items-center justify-between px-2 py-1.5 text-xs font-medium text-sheet-muted select-none dark:text-sheet-muted-dark', borders, className), children: [_jsxs("div", { className: "flex items-center gap-1 uppercase", children: [_jsx("span", { className: "truncate", children: flexRender(column.columnDef.header, header.getContext()) }), sort === 'asc' && _jsx(ChevronUpIcon, { className: "size-3" }), sort === 'desc' && _jsx(ChevronDownIcon, { className: "size-3" }), column.getIsFiltered() && (_jsxs(_Fragment, { children: [!filterKind && _jsx(FunnelIcon, { className: "size-3" }), _jsx("span", { className: "sr-only", children: labels.filtered })] }))] }), drop && (_jsx("span", { "aria-hidden": "true", className: cx('pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-sheet-accent', drop === 'before' ? 'start-0' : 'end-0') })), (canSort || filterKind || canMove || canPin || canHide) && (_jsxs("div", { className: "flex shrink-0 items-center gap-1", children: [canSort && (_jsx("button", { type: "button", onClick: column.getToggleSortingHandler(), className: "text-sheet-fg/30 opacity-0 transition-opacity group-hover:opacity-100 hover:text-sheet-fg focus-visible:opacity-100 dark:text-sheet-fg-dark/30 dark:hover:text-sheet-fg-dark", "aria-label": labels.sort(label), children: _jsx(ArrowsUpDownIcon, { className: "size-3" }) })), filterKind && (_jsx(SheetColumnFilter, { column: column, kind: filterKind, label: label })), canMove && _jsx(SheetColumnMove, { header: header, targets: targets }), (canPin || canHide) && (_jsx(SheetColumnMenu, { column: column, canPin: canPin, canHide: canHide, buttonRef: menuButton }))] })), isLeaf && column.getCanResize() && (_jsx(Subscribe, { source: table.store, selector: (state) => ({
++        }, className: cx('group relative flex items-center justify-between px-2 py-1.5 text-xs font-medium text-sheet-muted select-none dark:text-sheet-muted-dark', borders, className), children: [_jsxs("div", { className: "flex items-center gap-1 uppercase", children: [_jsx("span", { className: "truncate", children: flexRender(column.columnDef.header, header.getContext()) }), sort === 'asc' && _jsx(ChevronUpIcon, { className: "size-3" }), sort === 'desc' && _jsx(ChevronDownIcon, { className: "size-3" }), column.getIsPinned() && isLeaf && (_jsxs(_Fragment, { children: [_jsx(PinIcon, { className: "size-3 shrink-0" }), _jsx("span", { className: "sr-only", children: labels.pinnedColumn })] })), column.getIsFiltered() && (_jsxs(_Fragment, { children: [!filterKind && _jsx(FunnelIcon, { className: "size-3" }), _jsx("span", { className: "sr-only", children: labels.filtered })] }))] }), drop && (_jsx("span", { "aria-hidden": "true", className: cx('pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-sheet-accent', drop === 'before' ? 'start-0' : 'end-0') })), (canSort || filterKind || canMove || canPin || canHide || hasMenuItems) && (_jsxs("div", { className: "flex shrink-0 items-center gap-1", children: [canSort && (_jsx("button", { type: "button", onClick: column.getToggleSortingHandler(), className: "text-sheet-fg/30 opacity-0 transition-opacity group-hover:opacity-100 hover:text-sheet-fg focus-visible:opacity-100 dark:text-sheet-fg-dark/30 dark:hover:text-sheet-fg-dark", "aria-label": labels.sort(label), children: _jsx(ArrowsUpDownIcon, { className: "size-3" }) })), canMove && _jsx(SheetColumnMove, { header: header, targets: targets }), (canPin || canHide || filterKind || hasMenuItems) && (_jsx(SheetColumnMenu, { column: column, canPin: canPin, canHide: canHide, filterKind: filterKind, label: label, buttonRef: menuButton }))] })), isLeaf && column.getCanResize() && (_jsx(Subscribe, { source: table.store, selector: (state) => ({
+                     width: state.columnSizing[column.id],
+                     resizing: state.columnResizing.isResizingColumn === column.id,
+                 }), children: ({ resizing }) => {

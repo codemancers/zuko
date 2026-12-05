@@ -8,6 +8,8 @@ import { AccessController } from './access.controller';
 import { AccessService } from './access.service';
 import { CommentsController } from './comments.controller';
 import { CommentsService } from './comments.service';
+import { SheetLayoutsController } from './sheet-layouts.controller';
+import { SheetLayoutsService } from './sheet-layouts.service';
 import { CrmContextGuard, CrmContextService } from './context';
 import { DirectoryController } from './directory.controller';
 import { DirectoryService } from './directory.service';
@@ -40,6 +42,7 @@ import { SourcesService } from './sources.service';
     RecordsController,
     AssociationsController,
     CommentsController,
+    SheetLayoutsController,
     AccessController,
     DirectoryController,
     EveController,
@@ -51,6 +54,7 @@ import { SourcesService } from './sources.service';
     RecordsService,
     AssociationsService,
     CommentsService,
+    SheetLayoutsService,
     RecordsQueryService,
     AccessService,
     SharesService,

@@ -35,6 +35,7 @@ model User {
   recordAssignments  RecordAssignment[]
   oauthclients       OauthClient[]
   recordComments     RecordComment[]
+  sheetLayouts       SheetLayout[]
   oauthrefreshtokens OauthRefreshToken[]
   oauthaccesstokens  OauthAccessToken[]
   oauthconsents      OauthConsent[]
@@ -96,6 +97,7 @@ model Verification {
 
 model Organization {
   harnessGrants  HarnessGrant[]
+  sheetLayouts   SheetLayout[]
   storedFiles    StoredFile[]
   id             BigInt             @id @default(autoincrement())
   name           String
@@ -816,4 +818,24 @@ model RecordEnrichment {
   @@index([organizationId, provider, subject, secondaryExternalId], map: "record_enrichment_secondary_id_idx")
   @@unique([organizationId, id])
   @@map("record_enrichment")
+}
+
+// How a sheet is laid out: column order, visibility, pinning and widths. A row with a user is that
+// person's own layout; a row without one is the organization's default, which the person's own
+// layout overrides key by key. Only the user's own rows are read and written today.
+// "One row per organization, user and sheet" is a pair of partial unique indexes (migration only).
+model SheetLayout {
+  id             BigInt       @id @default(autoincrement())
+  organizationId BigInt       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         BigInt?      @map("user_id")
+  user           User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Which sheet: records:<object slug>, members, org-objects, org-access, org-integrations, account-connections.
+  sheetKey       String       @map("sheet_key")
+  layout         Json
+  createdAt      DateTime     @default(dbgenerated("timezone('utc'::text, now())")) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("sheet_layout")
 }

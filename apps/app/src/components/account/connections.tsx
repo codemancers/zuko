@@ -1,15 +1,22 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { useSheet } from '@codemancers/sheets';
+import { useEffect, useMemo, useState } from 'react';
+import { useSheet, type SheetFeatures, type SheetColumnDef } from '@codemancers/sheets';
 import { Sheet, SheetActionsCell, SheetTextCell } from '@codemancers/sheets/ui';
-import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
+import { createColumnHelper } from '@tanstack/react-table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, PlugZap } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { describeScopes } from '@/lib/oauth-scopes';
+import { useSheetLayout } from '@/lib/use-sheet-layout';
+import {
+  ACTIONS_COLUMN,
+  actionsColumnOptions,
+  HIDE_FIXED_IN_COLUMNS_MENU,
+} from '@/lib/sheet-layout';
+import { ResetLayoutButton } from '@/components/sheet-layout-reset';
 
 export type Connection = {
   id: string;
@@ -20,7 +27,7 @@ export type Connection = {
 };
 
 const NO_CONNECTIONS: Connection[] = [];
-const col = createColumnHelper<Connection>();
+const col = createColumnHelper<SheetFeatures, Connection>();
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -56,7 +63,7 @@ export function Connections({ mcpUrl }: { mcpUrl: string }) {
   const error = disconnectError?.message ?? connectionsQuery.error?.message;
   const busy = disconnecting ? disconnectId : null;
 
-  const columns = useMemo<ColumnDef<Connection, unknown>[]>(
+  const columns = useMemo<SheetColumnDef<Connection>[]>(
     () => [
       col.display({
         id: 'application',
@@ -100,9 +107,10 @@ export function Connections({ mcpUrl }: { mcpUrl: string }) {
         size: 160,
         enableSorting: false,
         cell: ({ row }) => <SheetTextCell>{formatDate(row.original.connected_at)}</SheetTextCell>,
-      }) as ColumnDef<Connection, unknown>,
+      }) as SheetColumnDef<Connection>,
       col.display({
         id: 'actions',
+        ...actionsColumnOptions,
         header: 'Actions',
         size: 320,
         enableSorting: false,
@@ -150,12 +158,16 @@ export function Connections({ mcpUrl }: { mcpUrl: string }) {
     ],
     [busy, confirming, disconnect],
   );
+  const layout = useSheetLayout('account-connections', ACTIONS_COLUMN);
   const sheet = useSheet({
     columns,
     data: connections,
     getRowId: (row) => row.id,
     manualSorting: true,
+    ...layout.options,
   });
+  const { bind: bindLayout } = layout;
+  useEffect(() => bindLayout(sheet.table), [bindLayout, sheet.table]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -177,11 +189,20 @@ export function Connections({ mcpUrl }: { mcpUrl: string }) {
           )}
         </div>
       )}
+      {layout.own && (
+        <div className="flex justify-end px-4 pb-2 sm:px-6">
+          <ResetLayoutButton layout={layout} />
+        </div>
+      )}
       <div className="min-h-0 flex-1 border-t">
         <Sheet
           instance={sheet}
           rowHeight={44}
-          isLoading={connectionsQuery.isPending}
+          isLoading={connectionsQuery.isPending || !layout.ready}
+          enableColumnOrdering
+          enableColumnHiding
+          enableColumnPinning
+          className={HIDE_FIXED_IN_COLUMNS_MENU}
           emptyState={
             connectionsQuery.isError ? (
               'Connected apps could not be loaded.'

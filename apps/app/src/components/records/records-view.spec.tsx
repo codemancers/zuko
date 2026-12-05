@@ -112,6 +112,29 @@ interface FakeComment {
 }
 
 /** An in-memory stand-in for the records API: enough behaviour to drive the view. */
+/**
+ * Opens a column's menu. jsdom has no popovers, so the menu's panel is told it opened, as the
+ * browser does when its button is pressed.
+ */
+const openMenu = async (label: string) => {
+  HTMLElement.prototype.hidePopover ??= () => undefined;
+  const button = await screen.findByRole('button', { name: `${label} options` });
+  const panel = document.getElementById(button.getAttribute('popovertarget') ?? '');
+  fireEvent(panel!, Object.assign(new Event('toggle'), { newState: 'open' }));
+  return panel!;
+};
+
+/** Opens a column's menu and chooses "Field settings", which opens that field. */
+const openSettings = async (label: string) => {
+  // Offered once the permissions have loaded, so the menu is reopened until it is there.
+  await waitFor(async () => {
+    const menu = await openMenu(label);
+    within(menu).getByRole('button', { name: 'Field settings', hidden: true });
+  });
+  const menu = await openMenu(label);
+  fireEvent.click(within(menu).getByRole('button', { name: 'Field settings', hidden: true }));
+};
+
 function fakeBackend(
   initial: RecordRow[],
   options: {
@@ -367,7 +390,10 @@ function fakeBackend(
       const result = paged(rows, Number(query.get('page')), Number(query.get('page_size')));
       return {
         ...result,
-        results: withLinks(result.results, (query.get('include') ?? '').split(',').includes('associations')),
+        results: withLinks(
+          result.results,
+          (query.get('include') ?? '').split(',').includes('associations'),
+        ),
       };
     }
     if (path.endsWith('/records') && method === 'POST') {
@@ -569,9 +595,9 @@ describe('RecordsView', () => {
       expect(
         screen.getByRole('button', { name: /Collaborating/ }).getAttribute('aria-pressed'),
       ).toBe('true');
-      expect(
-        screen.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed'),
-      ).toBe('false');
+      expect(screen.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe(
+        'false',
+      );
     });
 
     it('picking a switch replaces the other one in the URL', async () => {
@@ -673,11 +699,15 @@ describe('RecordsView', () => {
     it('opens the form in the drawer, whatever the object needs, and the new record joins the list', async () => {
       const backend = fakeBackend([grace()]); // only its first field is required
       render(<RecordsView object="contact" />);
-      await waitFor(() => fireEvent.click(screen.getAllByRole('button', { name: 'Add contact' })[0]));
+      await waitFor(() =>
+        fireEvent.click(screen.getAllByRole('button', { name: 'Add contact' })[0]),
+      );
 
       const dialog = await screen.findByRole('dialog');
       expect(navigation.params.get('new')).toBe('1');
-      fireEvent.change(within(dialog).getByLabelText(/First name/), { target: { value: ' Linus ' } });
+      fireEvent.change(within(dialog).getByLabelText(/First name/), {
+        target: { value: ' Linus ' },
+      });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
       expect(await screen.findByRole('button', { name: 'Linus' })).toBeTruthy();
@@ -1484,9 +1514,7 @@ describe('RecordsView', () => {
           '1 records have several members here; keep one on each before allowing only one',
       });
       render(<RecordsView object="contact" />);
-      await waitFor(() =>
-        fireEvent.click(screen.getByRole('button', { name: 'Settings for Engineers' })),
-      );
+      await openSettings('Engineers');
       const dialog = await screen.findByRole('dialog');
       expect((within(dialog).getByLabelText('Holds') as HTMLSelectElement).value).toBe('many');
 
@@ -1508,29 +1536,23 @@ describe('RecordsView', () => {
       const withLink = contact.fields.length; // the fake has no link field of its own: add one for this
       void withLink;
       render(<RecordsView object="contact" />);
-      await waitFor(() =>
-        fireEvent.click(screen.getByRole('button', { name: 'Settings for Manager' })),
-      );
+      await openSettings('Manager');
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).queryByLabelText('Links to')).toBeNull(); // only for a link
     });
   });
 
   describe('changing and removing fields', () => {
-    /** Opens a field's settings with the cog beside its name. */
+    /** Opens a field's settings from its column's menu. */
     const openField = async (label: string) => {
-      await waitFor(() =>
-        fireEvent.click(screen.getByRole('button', { name: `Settings for ${label}` })),
-      );
+      await openSettings(label);
       return screen.findByRole('dialog');
     };
 
-    it('has a cog by each field name that opens that field, for those who can manage fields', async () => {
+    it('has Field settings in each column menu that opens that field, for those who can manage fields', async () => {
       fakeBackend([ada()], { admin: true });
       render(<RecordsView object="contact" />);
-      await waitFor(() =>
-        fireEvent.click(screen.getByRole('button', { name: 'Settings for Last name' })),
-      );
+      await openSettings('Last name');
 
       expect(navigation.params.get('edit_field')).toBe('last_name');
       const dialog = await screen.findByRole('dialog');
@@ -1539,17 +1561,23 @@ describe('RecordsView', () => {
       );
     });
 
-    it('keeps sorting by its proper name next to the cog', async () => {
+    it('keeps sorting by its proper name', async () => {
       fakeBackend([ada()], { admin: true });
       render(<RecordsView object="contact" />);
       expect(await screen.findByRole('button', { name: 'Sort Last name' })).toBeTruthy();
     });
 
-    it('has no cog for members', async () => {
+    it('has no Field settings for members', async () => {
       fakeBackend([ada()]);
       render(<RecordsView object="contact" />);
       await screen.findByText('Lovelace');
-      expect(screen.queryByRole('button', { name: /Settings for/ })).toBeNull();
+      const menu = await openMenu('Last name');
+      expect(
+        await within(menu).findByRole('button', { name: 'Pin column', hidden: true }),
+      ).toBeTruthy();
+      expect(
+        within(menu).queryByRole('button', { name: 'Field settings', hidden: true }),
+      ).toBeNull();
     });
 
     it('saves only what changed, and the column follows', async () => {
@@ -2028,7 +2056,9 @@ describe('RecordsView', () => {
 
       fireEvent.click((await screen.findAllByRole('button', { name: 'Add contact' }))[0]);
       const dialog = await screen.findByRole('dialog');
-      fireEvent.change(within(dialog).getByLabelText(/First name/), { target: { value: 'Newbie' } });
+      fireEvent.change(within(dialog).getByLabelText(/First name/), {
+        target: { value: 'Newbie' },
+      });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
       // Both pages are fetched again, in the same query: the list keeps its length.

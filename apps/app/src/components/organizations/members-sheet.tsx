@@ -1,10 +1,16 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createColumnHelper } from '@tanstack/react-table';
 import { Link2, Trash2, X } from 'lucide-react';
-import { useCellStatus, useRowChanges, useSheet, useSheetCellEditing } from '@codemancers/sheets';
+import {
+  useCellStatus,
+  useRowChanges,
+  useSheet,
+  useSheetCellEditing,
+  type SheetFeatures,
+} from '@codemancers/sheets';
 import {
   Sheet,
   SheetActionsCell,
@@ -15,6 +21,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { authClient } from '@/lib/auth-client';
 import { readSorting } from './sorting';
+import { useSheetLayout } from '@/lib/use-sheet-layout';
+import {
+  ACTIONS_COLUMN,
+  actionsColumnOptions,
+  HIDE_FIXED_IN_COLUMNS_MENU,
+} from '@/lib/sheet-layout';
+import { ResetLayoutButton } from '@/components/sheet-layout-reset';
 
 type Org = NonNullable<ReturnType<typeof authClient.useActiveOrganization>['data']>;
 
@@ -32,7 +45,7 @@ const newRowPinned = { top: [], bottom: [NEW_ROW] };
 const noPinnedRows = { top: [], bottom: [] };
 const ROLES = ['member', 'admin', 'owner'];
 
-const col = createColumnHelper<Row>();
+const col = createColumnHelper<SheetFeatures, Row>();
 
 // Refetches the active organization, which carries the member and invitation lists.
 const refresh = () => authClient.$store.notify('$activeOrgSignal');
@@ -154,7 +167,7 @@ export function MembersSheet({
       if (error) setActionError(error.message ?? 'That did not work. Try again.');
     }
 
-    return [
+    return col.columns([
       col.accessor('name', {
         header: 'Name',
         size: 240,
@@ -216,6 +229,7 @@ export function MembersSheet({
       }),
       col.display({
         id: 'actions',
+        ...actionsColumnOptions,
         header: 'Actions',
         size: 140,
         enableSorting: false,
@@ -285,16 +299,20 @@ export function MembersSheet({
           );
         },
       }),
-    ];
+    ]);
   }, [org.id, org.name, myUserId, isOwner, canUpdate, canDelete, canInvite, copied]);
 
+  const layout = useSheetLayout('members', ACTIONS_COLUMN);
   const sheet = useSheet({
     columns,
     data: rows,
     getRowId: (row) => row.id,
+    onColumnOrderChange: layout.options.onColumnOrderChange,
+    onColumnVisibilityChange: layout.options.onColumnVisibilityChange,
+    onColumnPinningChange: layout.options.onColumnPinningChange,
     cellStatus,
     rowChanges,
-    state: { rowPinning: adding ? newRowPinned : noPinnedRows, sorting },
+    state: { ...layout.options.state, rowPinning: adding ? newRowPinned : noPinnedRows, sorting },
     onSortingChange: (updater) => {
       const next = typeof updater === 'function' ? updater(sorting) : updater;
       const params = new URLSearchParams(searchParams);
@@ -311,8 +329,16 @@ export function MembersSheet({
     },
   });
 
+  const { bind: bindLayout } = layout;
+  useEffect(() => bindLayout(sheet.table), [bindLayout, sheet.table]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {layout.own && (
+        <div className="flex justify-end px-4 pt-2 sm:px-6">
+          <ResetLayoutButton layout={layout} />
+        </div>
+      )}
       {actionError && (
         <p role="alert" className="px-4 py-2 text-sm text-destructive">
           {actionError}
@@ -321,7 +347,12 @@ export function MembersSheet({
       <div className="min-h-0 flex-1">
         <Sheet
           instance={sheet}
+          isLoading={!layout.ready}
           emptyState="No members yet."
+          enableColumnOrdering
+          enableColumnHiding
+          enableColumnPinning
+          className={HIDE_FIXED_IN_COLUMNS_MENU}
           onAddRow={canInvite && !adding ? () => setAdding(true) : undefined}
           labels={{ addRow: 'Invite member' }}
         />

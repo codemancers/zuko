@@ -2,11 +2,11 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { objectListQuery, permissionsQuery } from '@/lib/queries';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { createColumnHelper } from '@tanstack/react-table';
 import { AlertCircle, Plus } from 'lucide-react';
-import { useSheet } from '@codemancers/sheets';
+import { useSheet, type SheetFeatures } from '@codemancers/sheets';
 import { Sheet, SheetPrimaryCell, SheetTextCell } from '@codemancers/sheets/ui';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +25,9 @@ import { Input } from '@/components/ui/input';
 import { api, ApiError } from '@/lib/api';
 import { OBJECTS_CHANGED } from '@/lib/objects-events';
 import { keyFromLabel } from '@/lib/records';
+import { useSheetLayout } from '@/lib/use-sheet-layout';
+import { HIDE_FIXED_IN_COLUMNS_MENU } from '@/lib/sheet-layout';
+import { ResetLayoutButton } from '@/components/sheet-layout-reset';
 
 type ObjectRow = {
   id: string;
@@ -44,7 +47,7 @@ type Link = {
 
 const NO_LINKS: Link[] = [];
 
-const col = createColumnHelper<ObjectRow & { links: string[] }>();
+const col = createColumnHelper<SheetFeatures, ObjectRow & { links: string[] }>();
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong';
 
@@ -244,56 +247,66 @@ export function ObjectsSheet() {
   );
 
   const columns = useMemo(
-    () => [
-      col.accessor('label', {
-        header: 'Object',
-        size: 260,
-        enableSorting: false,
-        cell: ({ row }) => (
-          <SheetPrimaryCell href={`/records/${row.original.name}`}>
-            {row.original.plural_label}
-          </SheetPrimaryCell>
-        ),
-      }),
-      col.accessor('name', {
-        header: 'Key',
-        size: 180,
-        enableSorting: false,
-        cell: ({ row }) => <SheetTextCell>{row.original.name}</SheetTextCell>,
-      }),
-      col.accessor('object_kind', {
-        header: 'Kind',
-        size: 120,
-        enableSorting: false,
-        cell: ({ row }) => (
-          <SheetTextCell className="flex items-center">
-            <Badge variant="secondary">
-              {row.original.object_kind === 'STANDARD' ? 'Standard' : 'Custom'}
-            </Badge>
-          </SheetTextCell>
-        ),
-      }),
-      col.accessor('field_count', {
-        header: 'Fields',
-        size: 100,
-        enableSorting: false,
-        cell: ({ row }) => (
-          <SheetTextCell className="text-right tabular-nums">
-            {row.original.field_count}
-          </SheetTextCell>
-        ),
-      }),
-      col.accessor('links', {
-        header: 'Linked to',
-        size: 320,
-        enableSorting: false,
-        cell: ({ row }) => <SheetTextCell>{row.original.links.join(', ')}</SheetTextCell>,
-      }),
-    ],
+    () =>
+      col.columns([
+        col.accessor('label', {
+          header: 'Object',
+          size: 260,
+          enableSorting: false,
+          cell: ({ row }) => (
+            <SheetPrimaryCell href={`/records/${row.original.name}`}>
+              {row.original.plural_label}
+            </SheetPrimaryCell>
+          ),
+        }),
+        col.accessor('name', {
+          header: 'Key',
+          size: 180,
+          enableSorting: false,
+          cell: ({ row }) => <SheetTextCell>{row.original.name}</SheetTextCell>,
+        }),
+        col.accessor('object_kind', {
+          header: 'Kind',
+          size: 120,
+          enableSorting: false,
+          cell: ({ row }) => (
+            <SheetTextCell className="flex items-center">
+              <Badge variant="secondary">
+                {row.original.object_kind === 'STANDARD' ? 'Standard' : 'Custom'}
+              </Badge>
+            </SheetTextCell>
+          ),
+        }),
+        col.accessor('field_count', {
+          header: 'Fields',
+          size: 100,
+          enableSorting: false,
+          cell: ({ row }) => (
+            <SheetTextCell className="text-right tabular-nums">
+              {row.original.field_count}
+            </SheetTextCell>
+          ),
+        }),
+        col.accessor('links', {
+          header: 'Linked to',
+          size: 320,
+          enableSorting: false,
+          cell: ({ row }) => <SheetTextCell>{row.original.links.join(', ')}</SheetTextCell>,
+        }),
+      ]),
     [],
   );
 
-  const sheet = useSheet({ columns, data: rows, getRowId: (row) => row.id, manualSorting: true });
+  const layout = useSheetLayout('org-objects');
+  const sheet = useSheet({
+    columns,
+    data: rows,
+    getRowId: (row) => row.id,
+    manualSorting: true,
+    ...layout.options,
+  });
+  const { bind: bindLayout } = layout;
+  useEffect(() => bindLayout(sheet.table), [bindLayout, sheet.table]);
 
   const changed = () => {
     void objectsQuery.refetch();
@@ -308,11 +321,14 @@ export function ObjectsSheet() {
           The kinds of record in this organization. Open one to see and edit its records and fields;
           links to other objects are added there, as fields.
         </p>
-        {canManage && (
-          <Button onClick={() => update({ new_object: '1' })}>
-            <Plus aria-hidden /> New object
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          <ResetLayoutButton layout={layout} />
+          {canManage && (
+            <Button onClick={() => update({ new_object: '1' })}>
+              <Plus aria-hidden /> New object
+            </Button>
+          )}
+        </div>
       </div>
       {problem && (
         <div className="px-4 pb-4 sm:px-6">
@@ -325,7 +341,11 @@ export function ObjectsSheet() {
       <div className="min-h-0 flex-1 border-t">
         <Sheet
           instance={sheet}
-          isLoading={objects === null && !problem}
+          isLoading={(objects === null && !problem) || !layout.ready}
+          enableColumnOrdering
+          enableColumnHiding
+          enableColumnPinning
+          className={HIDE_FIXED_IN_COLUMNS_MENU}
           emptyState="No objects yet."
           onAddRow={canManage ? () => update({ new_object: '1' }) : undefined}
           labels={{ addRow: 'Add object' }}

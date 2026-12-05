@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
-import type { RowData } from '@tanstack/react-table';
+import type { RowData, Table } from '@tanstack/react-table';
 import {
   defaultSheetLabels,
   SheetAddRow,
@@ -21,7 +22,8 @@ import {
   SheetRow,
   type SheetLabels,
 } from '@codemancers/sheets/ui';
-import type { SheetInstance } from '@codemancers/sheets';
+import type { SheetFeatures, SheetInstance } from '@codemancers/sheets';
+import { HIDE_FIXED_IN_COLUMNS_MENU } from '@/lib/sheet-layout';
 
 const ROW_NUMBER_WIDTH = 40;
 const DEFAULT_ROW_HEIGHT = 32;
@@ -31,6 +33,38 @@ const HEADER_HEIGHT = 40;
 const OVERSCAN = 12;
 /** The next page is asked for when this few rows are left below the visible ones. */
 const LOAD_AHEAD = 30;
+
+/**
+ * The visible leaf columns in the order they are shown: pinned to the start, then the rest, then
+ * pinned to the end. TanStack v9's `getVisibleLeafColumns` does not follow pinning.
+ */
+const shownLeafColumns = <TData extends RowData>(table: Table<SheetFeatures, TData>) => [
+  ...table.getStartVisibleLeafColumns(),
+  ...table.getCenterVisibleLeafColumns(),
+  ...table.getEndVisibleLeafColumns(),
+];
+
+/**
+ * What the rows lay out on: the column tracks, each start-pinned column's offset, and the widths
+ * the sheet scrolls clear of. The library's own `Sheet` computes the same and does not export it.
+ */
+const sheetColumnVars = <TData extends RowData>(table: Table<SheetFeatures, TData>) => {
+  const widths = shownLeafColumns(table)
+    .map((column) => `${column.getSize()}px`)
+    .join(' ');
+  const vars: Record<string, string> = {
+    '--sheet-columns': `${ROW_NUMBER_WIDTH}px ${widths} 1fr`,
+    '--sheet-total': `${ROW_NUMBER_WIDTH + table.getTotalSize()}px`,
+  };
+  const pinned = table.getStartVisibleLeafColumns();
+  pinned.forEach((column, index) => {
+    vars[`--sheet-pin-${index}`] = `${ROW_NUMBER_WIDTH + column.getStart('start')}px`;
+  });
+  vars['--sheet-pinned-width'] = pinned.length
+    ? `${ROW_NUMBER_WIDTH + table.getStartTotalSize()}px`
+    : '0px';
+  return vars;
+};
 
 const sameLabels = (a?: Partial<SheetLabels>, b?: Partial<SheetLabels>) => {
   if (a === b) return true;
@@ -58,6 +92,12 @@ export type VirtualSheetProps<TData extends RowData> = {
   onLoadMore?: () => void;
   /** The sheet goes back to the top when this changes (a different search, sort or filter). */
   resetKey?: string;
+  /** Lets people drag or move columns by a grip on each header. */
+  enableColumnOrdering?: boolean;
+  /** Adds "Pin column" to each header's menu. */
+  enableColumnPinning?: boolean;
+  /** Adds "Hide column" to each header's menu, and a columns button in the corner. */
+  enableColumnHiding?: boolean;
 };
 
 /**
@@ -82,6 +122,9 @@ export function VirtualSheet<TData extends RowData>({
   loadingMore = false,
   onLoadMore,
   resetKey,
+  enableColumnOrdering,
+  enableColumnPinning,
+  enableColumnHiding,
 }: VirtualSheetProps<TData>) {
   const { table, cellStatus, rowChanges } = instance;
 
@@ -97,11 +140,23 @@ export function VirtualSheet<TData extends RowData>({
   const text = labelsRef.current.merged;
 
   const leafColumns = table.getVisibleLeafColumns();
-  const columns = {
-    '--sheet-columns': `${ROW_NUMBER_WIDTH}px ${leafColumns
-      .map((column) => `${column.getSize()}px`)
-      .join(' ')} 1fr`,
-  } as CSSProperties;
+  const columns = sheetColumnVars(table) as CSSProperties;
+
+  // A drag changes no state this sheet renders from (see `useSheet`), so the new widths go
+  // straight to the root's variables, which every row lays out on. The style below sets the same
+  // values when the sheet renders, for columns being hidden, shown, moved or pinned.
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const write = () => {
+      const root = scroller.current;
+      if (!root) return;
+      for (const [name, value] of Object.entries(sheetColumnVars(table)))
+        root.style.setProperty(name, value);
+    };
+    write();
+    const { unsubscribe } = table.atoms.columnSizing.subscribe(write);
+    return () => unsubscribe();
+  }, [table]);
 
   // Rows pinned with TanStack's row pinning stay at the top or bottom whatever the sort.
   const top = table.getTopRows();
@@ -129,7 +184,6 @@ export function VirtualSheet<TData extends RowData>({
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedId(null);
   };
 
-  const scroller = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line react/incompatible-library -- The virtualizer's functions are read in this component only.
   const virtualizer = useVirtualizer({
     rangeExtractor: keepFocusedRow,
@@ -177,20 +231,31 @@ export function VirtualSheet<TData extends RowData>({
         role="table"
         style={columns}
         className={[
-          'flex h-full w-full flex-col overflow-auto bg-sheet-bg text-sm text-sheet-fg dark:bg-sheet-bg-dark dark:text-sheet-fg-dark',
+          HIDE_FIXED_IN_COLUMNS_MENU,
+          'flex h-full w-full scroll-ps-(--sheet-pinned-width) flex-col overflow-auto bg-sheet-bg has-[[data-pinned]:focus-within]:scroll-ps-0 text-sm text-sheet-fg dark:bg-sheet-bg-dark dark:text-sheet-fg-dark',
           className,
         ]
           .filter(Boolean)
           .join(' ')}
       >
-        <SheetHeader table={table} />
-        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- As above. */}
-        <div role="rowgroup" aria-busy={isLoading || undefined} className="flex flex-col">
+        <SheetHeader
+          table={table}
+          enableColumnOrdering={enableColumnOrdering}
+          enableColumnPinning={enableColumnPinning}
+          enableColumnHiding={enableColumnHiding}
+        />
+        {/* oxlint-disable jsx-a11y/prefer-tag-over-role -- As above. */}
+        <div
+          role="rowgroup"
+          aria-busy={isLoading || undefined}
+          className="flex w-max min-w-full flex-col"
+        >
+          {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
           {isLoading ? (
             <SheetLoading columnCount={leafColumns.length} rowHeight={rowHeight} />
           ) : rows.length === 0 ? (
             <SheetEmpty>
-              {table.getState().columnFilters.length > 0 ? (
+              {table.state.columnFilters.length > 0 ? (
                 <>
                   {text.noMatches}{' '}
                   <button
@@ -208,7 +273,13 @@ export function VirtualSheet<TData extends RowData>({
           ) : (
             <>
               {/* Rows sit at their place in the whole list, so the ones drawn need not be next to each other. */}
-              <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+              <div
+                style={{
+                  height: virtualizer.getTotalSize(),
+                  position: 'relative',
+                  minWidth: 'var(--sheet-total)',
+                }}
+              >
                 {items.map((item) => {
                   const row = rows[item.index];
                   if (!row) return null;
