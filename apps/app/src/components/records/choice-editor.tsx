@@ -112,13 +112,13 @@ export function ChoiceEditor({
   const [added, setAdded] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
-  const [focusAt, setFocusAt] = useState<number | null>(null);
-  // After a row moves by keyboard, the cursor follows it.
+  const focusAt = useRef<number | null>(null);
+  // After a row moves by keyboard, the cursor follows it to where it went.
   useEffect(() => {
-    if (focusAt === null) return;
-    list.current?.querySelectorAll<HTMLButtonElement>('[data-handle]')[focusAt]?.focus();
-    setFocusAt(null);
-  }, [focusAt]);
+    if (focusAt.current === null) return;
+    list.current?.querySelectorAll<HTMLButtonElement>('[data-handle]')[focusAt.current]?.focus();
+    focusAt.current = null;
+  });
   // A new row takes the cursor, so choices can be typed one after another.
   useEffect(() => {
     if (added > 0) list.current?.querySelector<HTMLInputElement>('li:last-child input')?.focus();
@@ -141,6 +141,7 @@ export function ChoiceEditor({
     <div className="space-y-1">
       <ul ref={list} id={id} className="space-y-1.5">
         {choices.map((choice, index) => (
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Dropping is the pointer way to reorder; the handle's arrow keys do the same for the keyboard.
           <li
             key={index}
             className={cn(
@@ -183,7 +184,7 @@ export function ChoiceEditor({
                 event.preventDefault();
                 if (index + by < 0 || index + by >= choices.length) return;
                 move(index, index + by);
-                setFocusAt(index + by);
+                focusAt.current = index + by;
               }}
             >
               <GripVertical className="size-4" aria-hidden />

@@ -30,7 +30,9 @@ const fields = [
 describe('sheet header filters', () => {
   it('offers filters only for fields supported by the backend', () => {
     expect(headerFilterKind(fields[0])).toBe('text');
-    expect(headerFilterKind(fields[1])).toBe('values');
+    expect(headerFilterKind(fields[1])).toBe('number');
+    expect(headerFilterKind(field('due', 'TIMESTAMP'))).toBe('date');
+    expect(headerFilterKind(fields[2])).toBe('values');
     for (const unsupported of [
       field('private', 'TEXT', { sensitive: true }),
       field('link', 'LINK'),
@@ -133,5 +135,44 @@ describe('filtering by a link column', () => {
     expect(mergeHeaderFilters(all, [], [{ id: 'campaigns', value: ['#9', 'Spring'] }], filters, facets, [])).toEqual([
       { field: 'campaigns', op: 'IN', value: '["9","7"]' },
     ]);
+  });
+
+  it('turns a number range into at-least and at-most filters, and back', () => {
+    const range = { min: '3', max: '8' };
+    expect(
+      mergeHeaderFilters(fields, [], [{ id: 'amount', value: range }], [], {}, []),
+    ).toEqual([
+      { field: 'amount', op: 'GREATER_THAN_OR_EQUAL_TO', value: '3' },
+      { field: 'amount', op: 'LESS_THAN_OR_EQUAL_TO', value: '8' },
+    ]);
+    expect(
+      toHeaderFilters(
+        fields,
+        [
+          { field: 'amount', op: 'GREATER_THAN_OR_EQUAL_TO', value: '3' },
+          { field: 'amount', op: 'LESS_THAN_OR_EQUAL_TO', value: '8' },
+        ],
+        [],
+      ),
+    ).toEqual([{ id: 'amount', value: range }]);
+  });
+
+  it('lets empty replace a range, and drops a range that was cleared', () => {
+    const filters: ColumnFilter[] = [{ field: 'amount', op: 'GREATER_THAN_OR_EQUAL_TO', value: '3' }];
+    const previous = toHeaderFilters(fields, filters, []);
+    expect(
+      mergeHeaderFilters(fields, previous, [{ id: 'amount', value: { empty: 'null' } }], filters, {}, []),
+    ).toEqual([{ field: 'amount', op: 'IS_NULL', value: '' }]);
+    expect(mergeHeaderFilters(fields, previous, [], filters, {}, [])).toEqual([]);
+  });
+
+  it('maps the owner, team and assigned columns to their own filters', () => {
+    const filters: ColumnFilter[] = [{ field: 'assignee', op: 'IN', value: '["4",null]' }];
+    const previous = toHeaderFilters(fields, filters, []);
+    expect(previous).toEqual([{ id: 'assignees', value: ['4', null] }]);
+    expect(
+      mergeHeaderFilters(fields, previous, [{ id: 'assignees', value: ['5'] }], filters, {}, []),
+    ).toEqual([{ field: 'assignee', op: 'IN', value: '["5"]' }]);
+    expect(mergeHeaderFilters(fields, previous, [], filters, {}, [])).toEqual([]);
   });
 });

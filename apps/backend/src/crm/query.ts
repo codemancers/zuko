@@ -45,6 +45,8 @@ const SYSTEM_COLUMNS: Record<string, Column> = {
   id: { expr: Prisma.raw('r."id"'), kind: 'id', pg: 'bigint' },
   owner_id: { expr: Prisma.raw('r."owner_id"'), kind: 'id', pg: 'bigint' },
   team_id: { expr: Prisma.raw('r."team_id"'), kind: 'id', pg: 'bigint' },
+  created_by: { expr: Prisma.raw('r."created_by"'), kind: 'id', pg: 'bigint' },
+  updated_by: { expr: Prisma.raw('r."updated_by"'), kind: 'id', pg: 'bigint' },
   // These columns are `timestamp` holding UTC, and the request values are UTC ISO strings, so the
   // values are cast to plain `timestamp` (a trailing Z is ignored) and compared as such. Casting to
   // timestamptz instead would convert the column using the session's timezone.
@@ -260,6 +262,49 @@ function coerce(kind: Kind, value: unknown): unknown {
   }
 }
 
+/**
+ * A filter on who a record is assigned to, in any role: whether it is assigned to any of some
+ * people, or to nobody. A null among the values means "nobody".
+ */
+function compileAssignee(filter: Filter, errors: FieldError[]): Prisma.Sql {
+  const bad = (message: string) => {
+    errors.push({ field: filter.field_path, code: 'INVALID_FIELD', message });
+    return Prisma.sql`FALSE`;
+  };
+  const assigned = (ids?: bigint[]) => Prisma.sql`EXISTS (
+    SELECT 1 FROM record_assignment ra
+    WHERE ra."organization_id" = r."organization_id" AND ra."record_id" = r."id"
+      ${ids ? Prisma.sql`AND ra."user_id" = ANY(${ids}::bigint[])` : Prisma.empty})`;
+  switch (filter.operator) {
+    case 'IS_NULL':
+      return Prisma.sql`NOT ${assigned()}`;
+    case 'IS_NOT_NULL':
+      return assigned();
+    case 'EQUALS':
+    case 'IN': {
+      const supplied = filter.operator === 'EQUALS' ? [filter.value] : (filter.values ?? []);
+      const none = supplied.includes(null);
+      const ids = supplied.filter((value) => value !== null).map((value) => parseId(value));
+      if (
+        supplied.length === 0 ||
+        supplied.length > 1000 ||
+        ids.some((id) => id === undefined)
+      ) {
+        return bad(`'${filter.operator}' needs between 1 and 1000 member ids`);
+      }
+      const list = ids as bigint[];
+      if (list.length === 0) return Prisma.sql`NOT ${assigned()}`;
+      return none
+        ? Prisma.sql`(NOT ${assigned()} OR ${assigned(list)})`
+        : assigned(list);
+    }
+    default:
+      return bad(
+        `'${String(filter.operator)}' does not apply to assignees; use IN, EQUALS, IS_NULL or IS_NOT_NULL`,
+      );
+  }
+}
+
 const likeEscape = (text: string) => text.replace(/[\\%_]/g, (char) => `\\${char}`);
 
 function compile(
@@ -268,6 +313,9 @@ function compile(
   targets: LinkTargets,
   errors: FieldError[],
 ): Prisma.Sql {
+  if (filter.field_path === 'assignee') {
+    return compileAssignee(filter, errors);
+  }
   const linkField = fields.find((f) => f.name === filter.field_path && f.type === 'LINK');
   if (linkField) {
     return compileLink(filter, linkField, targets, errors);

@@ -172,3 +172,39 @@ describe('on a field that holds several choices', () => {
     expect(errorsOf(() => orderSql({ field: 'tags', direction: 'ASC' }, tagged))).toEqual(['tags:INVALID_SORT_FIELD']);
   });
 });
+
+describe('on who a record is assigned to, and who made it', () => {
+  const sqlOf = (filter: FilterGroup['filters'][number]) => filterSql(group(filter), fields);
+
+  it('asks whether anyone, any of some people, or nobody is assigned, binding the ids', () => {
+    const some = sqlOf({ field_path: 'assignee', operator: 'IN', values: ['4', '5'] });
+    expect(some.sql).toContain('record_assignment');
+    expect(some.values).toContainEqual([4n, 5n]);
+    expect(sqlOf({ field_path: 'assignee', operator: 'IS_NULL' }).sql).toContain('NOT EXISTS');
+    expect(sqlOf({ field_path: 'assignee', operator: 'IS_NOT_NULL' }).sql).not.toContain('NOT EXISTS');
+    // A null among the people is "nobody": records with no one, or with one of them.
+    const orNone = sqlOf({ field_path: 'assignee', operator: 'IN', values: ['4', null] }).sql;
+    expect(orNone).toContain('NOT EXISTS');
+    expect(orNone).toContain(' OR ');
+    expect(sqlOf({ field_path: 'assignee', operator: 'IN', values: [null] }).sql).toContain('NOT EXISTS');
+  });
+
+  it('refuses what does not fit an assignee', () => {
+    expect(errorsOf(() => sqlOf({ field_path: 'assignee', operator: 'CONTAINS', value: 'a' }))).toEqual([
+      'assignee:INVALID_FIELD',
+    ]);
+    expect(errorsOf(() => sqlOf({ field_path: 'assignee', operator: 'IN', values: ['x'] }))).toEqual([
+      'assignee:INVALID_FIELD',
+    ]);
+    expect(errorsOf(() => sqlOf({ field_path: 'assignee', operator: 'IN', values: [] }))).toEqual([
+      'assignee:INVALID_FIELD',
+    ]);
+  });
+
+  it('filters by who created or last changed a record, as ids', () => {
+    const made = sqlOf({ field_path: 'created_by', operator: 'IN', values: ['2'] });
+    expect(made.sql).toContain('"created_by"');
+    expect(made.values).toContainEqual([2n]);
+    expect(sqlOf({ field_path: 'updated_by', operator: 'IS_NULL' }).sql).toContain('"updated_by" IS NULL');
+  });
+});

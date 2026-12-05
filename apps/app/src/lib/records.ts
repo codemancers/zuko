@@ -533,6 +533,8 @@ export type FilterOp =
   | 'NOT_EQUALS'
   | 'GREATER_THAN'
   | 'LESS_THAN'
+  | 'GREATER_THAN_OR_EQUAL_TO'
+  | 'LESS_THAN_OR_EQUAL_TO'
   | 'IS_NULL'
   | 'IS_NOT_NULL';
 
@@ -542,6 +544,16 @@ export interface ColumnFilter {
   op: FilterOp;
   value: string;
 }
+
+/**
+ * The details every record has that a column can be filtered by: whose it is, which team's, and who
+ * is assigned. `column` is the sheet column, `field` what the API and the URL call it.
+ */
+export const PEOPLE_FILTERS = [
+  { column: 'record_owner', field: 'owner_id', label: 'Owner', none: 'No owner', of: 'members' },
+  { column: 'record_team', field: 'team_id', label: 'Team', none: 'No team', of: 'teams' },
+  { column: 'assignees', field: 'assignee', label: 'Assigned', none: 'Nobody', of: 'members' },
+] as const;
 
 const multi: { op: FilterOp; label: string } = { op: 'IN', label: 'is any of' };
 
@@ -572,6 +584,8 @@ export const FILTER_OPS: Record<FieldType, { op: FilterOp; label: string }[]> = 
     { op: 'NOT_EQUALS', label: '≠' },
     { op: 'GREATER_THAN', label: '>' },
     { op: 'LESS_THAN', label: '<' },
+    { op: 'GREATER_THAN_OR_EQUAL_TO', label: '≥' },
+    { op: 'LESS_THAN_OR_EQUAL_TO', label: '≤' },
     ...empties,
   ],
   ENUM: [multi, { op: 'EQUALS', label: 'is' }, { op: 'NOT_EQUALS', label: 'is not' }, ...empties],
@@ -580,6 +594,8 @@ export const FILTER_OPS: Record<FieldType, { op: FilterOp; label: string }[]> = 
     multi,
     { op: 'LESS_THAN', label: 'is before' },
     { op: 'GREATER_THAN', label: 'is after' },
+    { op: 'GREATER_THAN_OR_EQUAL_TO', label: 'is on or after' },
+    { op: 'LESS_THAN_OR_EQUAL_TO', label: 'is on or before' },
     ...empties,
   ],
   USER: [multi, { op: 'EQUALS', label: 'is' }, { op: 'NOT_EQUALS', label: 'is not' }, ...empties],
@@ -599,6 +615,23 @@ export function parseFilters(raw: string[], fields: FieldDef[]): ColumnFilter[] 
   for (const item of raw) {
     const [field, op, ...rest] = item.split('~');
     const value = rest.join('~');
+    // Owner, team and assignee: any of some ids, where null stands for none.
+    if (PEOPLE_FILTERS.some((p) => p.field === field)) {
+      try {
+        const ids: unknown = JSON.parse(value);
+        if (
+          op === 'IN' &&
+          Array.isArray(ids) &&
+          ids.length > 0 &&
+          ids.length <= 1000 &&
+          ids.every((id) => id === null || (typeof id === 'string' && /^[1-9]\d*$/.test(id)))
+        )
+          result.push({ field, op: 'IN', value: JSON.stringify([...new Set(ids)]) });
+      } catch {
+        /* Ignore malformed values in a shared URL. */
+      }
+      continue;
+    }
     const def = fields.find((f) => f.name === field);
     // A link has no `filterable` flag: only the side holding the field (it names its link) can be asked.
     const filterable = def?.type === 'LINK' ? !!def.config.link && !def.sensitive : def?.filterable;
@@ -645,6 +678,8 @@ export function parseFilters(raw: string[], fields: FieldDef[]): ColumnFilter[] 
     if (needsValue(allowed.op) && value === '') continue;
     if (def.type === 'NUMBER' && needsValue(allowed.op) && Number.isNaN(Number(value))) continue;
     if (def.type === 'BOOLEAN' && value !== 'true' && value !== 'false') continue;
+    if (def.type === 'TIMESTAMP' && needsValue(allowed.op) && Number.isNaN(Date.parse(value)))
+      continue;
     result.push({ field, op: allowed.op, value: needsValue(allowed.op) ? value : '' });
   }
   return result;
@@ -673,13 +708,30 @@ export function filterRequest(fields: FieldDef[], f: ColumnFilter) {
   return { field_path: f.field, operator: f.op, value };
 }
 
+/** A date a filter holds as a day, such as `5 Dec 2026`, in the reader's own timezone. */
+export const shownDay = (value: string) => {
+  const time = new Date(value);
+  return Number.isNaN(time.getTime())
+    ? value
+    : time.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
 /** A filter in words: `Stage is won`. */
 export function describeFilter(
   fields: FieldDef[],
   f: ColumnFilter,
   people: Record<string, string> = {},
   links: Record<string, Record<string, string>> = {},
+  teams: Record<string, string> = {},
 ): string {
+  const named = PEOPLE_FILTERS.find((p) => p.field === f.field);
+  if (named) {
+    const names = named.of === 'teams' ? teams : people;
+    const values = (JSON.parse(f.value) as (string | null)[]).map((id) =>
+      id === null ? named.none : (names[id] ?? `#${id}`),
+    );
+    return `${named.label} is any of ${values.join(', ')}`;
+  }
   const def = fields.find((x) => x.name === f.field);
   const op = def ? FILTER_OPS[def.type].find((o) => o.op === f.op)?.label : f.op;
   if (f.op === 'IN') {
@@ -705,7 +757,9 @@ export function describeFilter(
         : 'no'
       : def?.type === 'USER'
         ? (people[f.value] ?? f.value)
-        : f.value
+        : def?.type === 'TIMESTAMP'
+          ? shownDay(f.value)
+          : f.value
     : '';
   return [def?.label ?? f.field, op, value].filter(Boolean).join(' ');
 }

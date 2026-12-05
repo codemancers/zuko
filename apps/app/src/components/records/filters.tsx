@@ -10,6 +10,7 @@ import { describeFilter, type ColumnFilter, type FieldDef } from '@/lib/records'
 export function FilterChips({
   fields,
   people = {},
+  teams = {},
   links = {},
   filters,
   onChange,
@@ -17,6 +18,8 @@ export function FilterChips({
 }: {
   fields: FieldDef[];
   people?: Record<string, string>;
+  /** What each team is called, by id. */
+  teams?: Record<string, string>;
   /** What the records in each link field are called, by field then id. */
   links?: Record<string, Record<string, string>>;
   filters: ColumnFilter[];
@@ -31,7 +34,7 @@ export function FilterChips({
       className={cn('flex flex-wrap items-center gap-1.5', className)}
     >
       {filters.map((f, index) => {
-        const text = describeFilter(fields, f, people, links);
+        const text = describeFilter(fields, f, people, links, teams);
         return (
           <li key={`${f.field}-${index}`}>
             <Badge variant="secondary" className="h-auto gap-1.5 border-0 py-1 pr-1.5 pl-3 text-[13px]">

@@ -128,15 +128,15 @@ const openMenu = async (label: string) => {
   return panel!;
 };
 
-/** Opens a column's menu and chooses "Field settings", which opens that field. */
+/** Opens a column's menu and chooses "Settings", which opens that field. */
 const openSettings = async (label: string) => {
   // Offered once the permissions have loaded, so the menu is reopened until it is there.
   await waitFor(async () => {
     const menu = await openMenu(label);
-    within(menu).getByRole('button', { name: 'Field settings', hidden: true });
+    within(menu).getByRole('button', { name: 'Settings', hidden: true });
   });
   const menu = await openMenu(label);
-  fireEvent.click(within(menu).getByRole('button', { name: 'Field settings', hidden: true }));
+  fireEvent.click(within(menu).getByRole('button', { name: 'Settings', hidden: true }));
 };
 
 function fakeBackend(
@@ -1574,7 +1574,7 @@ describe('RecordsView', () => {
       return screen.findByRole('dialog');
     };
 
-    it('has Field settings in each column menu that opens that field, for those who can manage fields', async () => {
+    it('has Settings in each column menu that opens that field, for those who can manage fields', async () => {
       fakeBackend([ada()], { admin: true });
       render(<RecordsView object="contact" />);
       await openSettings('Last name');
@@ -1592,7 +1592,7 @@ describe('RecordsView', () => {
       expect(await screen.findByRole('button', { name: 'Sort Last name' })).toBeTruthy();
     });
 
-    it('has no Field settings for members', async () => {
+    it('has no Settings for members', async () => {
       fakeBackend([ada()]);
       render(<RecordsView object="contact" />);
       await screen.findByText('Lovelace');
@@ -1601,7 +1601,7 @@ describe('RecordsView', () => {
         await within(menu).findByRole('button', { name: 'Pin column', hidden: true }),
       ).toBeTruthy();
       expect(
-        within(menu).queryByRole('button', { name: 'Field settings', hidden: true }),
+        within(menu).queryByRole('button', { name: 'Settings', hidden: true }),
       ).toBeNull();
     });
 

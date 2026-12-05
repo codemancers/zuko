@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@codemancers/sheets':
-    hash: bab72687696e1c34e32ddc7cb6b7c91495ed7b224a6d2a1fbdd595141d12ac81
+    hash: bffc35b3c2361e33bbd6a66699fa094733e711cb122306d8b51c9a558a8e16d6
     path: patches/@codemancers__sheets.patch
 
 importers:
@@ -30,7 +30,7 @@ importers:
         version: 1.2.7(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@codemancers/sheets':
         specifier: ^0.4.2
-        version: 0.4.2(patch_hash=bab72687696e1c34e32ddc7cb6b7c91495ed7b224a6d2a1fbdd595141d12ac81)(@tanstack/react-table@9.3.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
+        version: 0.4.2(patch_hash=bffc35b3c2361e33bbd6a66699fa094733e711cb122306d8b51c9a558a8e16d6)(@tanstack/react-table@9.3.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
       '@kosha-ai/admin':
         specifier: ^0.6.0
         version: 0.6.0(bfc2a7e5f556abab6972a3a97511f884)
@@ -289,7 +289,7 @@ importers:
         version: 1.2.7(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@codemancers/sheets':
         specifier: ^0.4.2
-        version: 0.4.2(patch_hash=bab72687696e1c34e32ddc7cb6b7c91495ed7b224a6d2a1fbdd595141d12ac81)(@tanstack/react-table@9.3.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
+        version: 0.4.2(patch_hash=bffc35b3c2361e33bbd6a66699fa094733e711cb122306d8b51c9a558a8e16d6)(@tanstack/react-table@9.3.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
       '@tanstack/react-query':
         specifier: ^5.108.0
         version: 5.108.0(@types/react@19.3.0)(react@19.3.1)
@@ -12111,7 +12111,7 @@ snapshots:
       fast-wrap-ansi: 0.2.0
       sisteransi: 1.0.5
 
-  '@codemancers/sheets@0.4.2(patch_hash=bab72687696e1c34e32ddc7cb6b7c91495ed7b224a6d2a1fbdd595141d12ac81)(@tanstack/react-table@9.3.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)':
+  '@codemancers/sheets@0.4.2(patch_hash=bffc35b3c2361e33bbd6a66699fa094733e711cb122306d8b51c9a558a8e16d6)(@tanstack/react-table@9.3.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)':
     dependencies:
       '@tanstack/react-table': 9.3.1(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
