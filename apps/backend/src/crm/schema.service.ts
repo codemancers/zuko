@@ -9,7 +9,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { PrismaService, type TenantTransaction } from '../prisma/prisma.service';
 import type { RequestContext } from './context';
 import { conflict, notFound, parse, validationFailed } from './errors';
-import { FIELD_TYPES } from './field-types';
+import { CHOICE_COLORS, FIELD_TYPES } from './field-types';
 import { assertCan } from './permissions';
 
 /**
@@ -51,6 +51,10 @@ const createFieldBody = z.object({
       // LINK: the kind of record it points at. LINK and USER: whether it holds one or many.
       target: slug.optional(),
       many: z.boolean().optional(),
+      // ENUM: a colour for some of the options, by option.
+      colors: z.record(z.string(), z.enum(CHOICE_COLORS)).optional(),
+      // What the field is for, shown to whoever fills it in.
+      description: z.string().trim().max(500).optional(),
     })
     .optional(),
 });
@@ -63,7 +67,13 @@ const updateFieldBody = z
     required: z.boolean(),
     filterable: z.boolean(),
     config: z
-      .object({ options: z.array(z.string().min(1)).min(1), many: z.boolean() })
+      .object({
+        options: z.array(z.string().min(1)).min(1),
+        many: z.boolean(),
+        colors: z.record(z.string(), z.enum(CHOICE_COLORS)),
+        // An empty description removes it.
+        description: z.string().trim().max(500),
+      })
       .partial()
       .strict(),
   })
@@ -418,6 +428,17 @@ export class SchemaService {
         config = { many };
         filterable = false;
       }
+      // Colours belong to choices and a description to any field; neither replaces what a type needs.
+      const { colors, description } = input.config ?? {};
+      config = { ...config };
+      delete config['colors'];
+      delete config['description'];
+      if (input.type === 'ENUM' && colors) {
+        const known = new Set(input.config?.options);
+        const kept = Object.fromEntries(Object.entries(colors).filter(([option]) => known.has(option)));
+        if (Object.keys(kept).length > 0) config['colors'] = kept;
+      }
+      if (description) config['description'] = description;
       const data = {
         label: input.label,
         required: input.required,
@@ -459,7 +480,12 @@ export class SchemaService {
         throw notFound(`Field '${fieldName}' does not exist on '${name}'`);
       }
 
-      const current = (field.config ?? {}) as { many?: boolean; link?: string; options?: string[] };
+      const current = (field.config ?? {}) as {
+        many?: boolean;
+        link?: string;
+        options?: string[];
+        colors?: Record<string, string>;
+      };
       let config: Record<string, unknown> | undefined;
       let filterable = input.filterable;
 
@@ -596,6 +622,34 @@ export class SchemaService {
             `${missing[0].n} records have no ${field.label}; fill it in before making it required`,
           );
         }
+      }
+
+      const colorsIn = input.config?.colors;
+      const descriptionIn = input.config?.description;
+      if (colorsIn !== undefined && field.type !== 'ENUM') {
+        throw validationFailed([
+          {
+            field: 'config.colors',
+            code: 'INVALID_FIELD',
+            message: `Only a choice field has colours, and '${fieldName}' is ${field.type}`,
+          },
+        ]);
+      }
+      // Colours follow the choices: one for a choice that was removed goes with it.
+      if (colorsIn !== undefined || descriptionIn !== undefined || (config && current.colors)) {
+        const next: Record<string, unknown> = { ...(config ?? current) };
+        if (field.type === 'ENUM') {
+          const known = new Set((next['options'] as string[] | undefined) ?? []);
+          const colors = colorsIn ?? (next['colors'] as Record<string, string> | undefined) ?? {};
+          const kept = Object.fromEntries(Object.entries(colors).filter(([option]) => known.has(option)));
+          if (Object.keys(kept).length > 0) next['colors'] = kept;
+          else delete next['colors'];
+        }
+        if (descriptionIn !== undefined) {
+          if (descriptionIn) next['description'] = descriptionIn;
+          else delete next['description'];
+        }
+        config = next;
       }
 
       const updated = await tx.fieldDefinition.update({

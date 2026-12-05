@@ -9,6 +9,9 @@ import { parseId } from './ids';
 export const FIELD_TYPES = ['TEXT', 'EMAIL', 'NUMBER', 'BOOLEAN', 'TIMESTAMP', 'ENUM', 'LINK', 'USER', 'FILE'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
+/** The colours a choice can take, by name; the app decides how each looks. */
+export const CHOICE_COLORS = ['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
+
 export interface FieldDef {
   name: string;
   type: string;

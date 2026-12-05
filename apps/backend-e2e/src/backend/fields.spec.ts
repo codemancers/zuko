@@ -156,6 +156,72 @@ describe('what a link or user field may be set to', () => {
   });
 });
 
+describe('colours and descriptions', () => {
+  const get = async (name: string) =>
+    (ok(await owner.get(`${API}/objects/contact`)).fields as { name: string; config: Record<string, unknown> }[]).find((f) => f.name === name)!;
+
+  it('keeps a description, and colours for the choices that are listed', async () => {
+    const created = ok(
+      await owner.post(FIELDS, {
+        name: 'tier',
+        label: 'Tier',
+        type: 'ENUM',
+        config: {
+          options: ['big', 'small'],
+          colors: { big: 'red', small: 'blue', ghost: 'green' }, // there is no choice called ghost
+          description: ' How big the account is ',
+        },
+      }),
+      201,
+    );
+    expect(created.config).toEqual({
+      options: ['big', 'small'],
+      colors: { big: 'red', small: 'blue' },
+      description: 'How big the account is',
+    });
+    expect((await get('tier')).config).toEqual(created.config);
+  });
+
+  it('takes a description on a field of any type, and keeps what the type needs', async () => {
+    const manager = ok(
+      await owner.post(FIELDS, { name: 'manager', label: 'Manager', type: 'USER', config: { many: true, description: 'Who looks after it' } }),
+      201,
+    );
+    expect(manager.config).toEqual({ many: true, description: 'Who looks after it' });
+    const notes = ok(await owner.post(FIELDS, { name: 'remarks', label: 'Remarks', type: 'TEXT', config: { description: 'Anything else' } }), 201);
+    expect(notes.config).toEqual({ description: 'Anything else' });
+  });
+
+  it('refuses a colour that is not in the palette, and colours on a field that has no choices', async () => {
+    const odd = await owner.post(FIELDS, { name: 'odd', label: 'Odd', type: 'ENUM', config: { options: ['a'], colors: { a: 'mauve' } } });
+    expect(odd.status).toBe(400);
+    expect((await owner.patch(`${FIELDS}/tier`, { config: { colors: { big: 'mauve' } } })).status).toBe(400);
+    const text = await owner.patch(`${FIELDS}/remarks`, { config: { colors: { a: 'red' } } });
+    expect(text.status).toBe(400);
+    expect(text.data.errors?.[0]?.field ?? text.data.message).toMatch(/colors|colours/);
+  });
+
+  it('changes colours and the description, and drops the colour of a choice that goes', async () => {
+    expect(ok(await owner.patch(`${FIELDS}/tier`, { config: { colors: { big: 'green' } } })).config).toMatchObject({
+      options: ['big', 'small'],
+      colors: { big: 'green' }, // what was sent replaces what was there
+      description: 'How big the account is',
+    });
+    ok(await owner.patch(`${FIELDS}/tier`, { config: { colors: { big: 'green', small: 'pink' } } }));
+    const removed = ok(await owner.patch(`${FIELDS}/tier`, { config: { options: ['big', 'medium'] } }));
+    expect(removed.config).toMatchObject({ options: ['big', 'medium'], colors: { big: 'green' } });
+    expect(removed.config.colors).not.toHaveProperty('small');
+
+    expect(ok(await owner.patch(`${FIELDS}/tier`, { config: { description: 'Size of the account' } })).config.description).toBe('Size of the account');
+    expect(ok(await owner.patch(`${FIELDS}/tier`, { config: { description: '' } })).config).not.toHaveProperty('description');
+    expect(ok(await owner.patch(`${FIELDS}/manager`, { config: { description: 'Account manager' } })).config).toEqual({ many: true, description: 'Account manager' });
+  });
+
+  it('is for people who can manage the schema', async () => {
+    expect((await alice.patch(`${FIELDS}/tier`, { config: { description: 'Nope' } })).status).toBe(403);
+  });
+});
+
 describe('history of a record whose sensitive field was removed', () => {
   it('still keeps the field\'s value out of the history when the record is deleted', async () => {
     ok(await owner.post(FIELDS, { name: 'secret_note', label: 'Secret note', type: 'TEXT', sensitive: true }), 201);

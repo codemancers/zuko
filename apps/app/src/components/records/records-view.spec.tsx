@@ -1433,10 +1433,10 @@ describe('RecordsView', () => {
       const backend = fakeBackend([ada()], { admin: true });
       render(<RecordsView object="contact" />);
       const dialog = await openAddField();
-      fireEvent.change(within(dialog).getByLabelText(/Label/), {
+      fireEvent.change(within(dialog).getByLabelText(/Field title/), {
         target: { value: 'Primary company' },
       });
-      fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: 'LINK' } });
+      fireEvent.change(within(dialog).getByLabelText('Field type'), { target: { value: 'LINK' } });
 
       const target = await within(dialog).findByLabelText(/Links to/);
       await waitFor(() =>
@@ -1471,8 +1471,8 @@ describe('RecordsView', () => {
       const backend = fakeBackend([], { admin: true });
       render(<RecordsView object="contact" />);
       const dialog = await openAddField();
-      fireEvent.change(within(dialog).getByLabelText(/Label/), { target: { value: 'Deals' } });
-      fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: 'LINK' } });
+      fireEvent.change(within(dialog).getByLabelText(/Field title/), { target: { value: 'Deals' } });
+      fireEvent.change(within(dialog).getByLabelText('Field type'), { target: { value: 'LINK' } });
       await within(dialog).findByRole('option', { name: 'Deals' });
       fireEvent.change(within(dialog).getByLabelText(/Links to/), {
         target: { value: 'deal' },
@@ -1490,10 +1490,10 @@ describe('RecordsView', () => {
       const backend = fakeBackend([], { admin: true });
       render(<RecordsView object="contact" />);
       const dialog = await openAddField();
-      fireEvent.change(within(dialog).getByLabelText(/Label/), {
+      fireEvent.change(within(dialog).getByLabelText(/Field title/), {
         target: { value: 'Sales engineer' },
       });
-      fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: 'USER' } });
+      fireEvent.change(within(dialog).getByLabelText('Field type'), { target: { value: 'USER' } });
       expect(within(dialog).getByLabelText(/Searchable/)).toBeTruthy(); // one member can be searched
       fireEvent.change(within(dialog).getByLabelText('Holds'), { target: { value: 'many' } });
       expect(within(dialog).queryByLabelText(/Searchable/)).toBeNull(); // a list cannot
@@ -1556,7 +1556,7 @@ describe('RecordsView', () => {
 
       expect(navigation.params.get('edit_field')).toBe('last_name');
       const dialog = await screen.findByRole('dialog');
-      expect(((await within(dialog).findByLabelText(/Label/)) as HTMLInputElement).value).toBe(
+      expect(((await within(dialog).findByLabelText(/Field title/)) as HTMLInputElement).value).toBe(
         'Last name',
       );
     });
@@ -1585,7 +1585,7 @@ describe('RecordsView', () => {
       render(<RecordsView object="contact" />);
       const dialog = await openField('Last name');
       expect(navigation.params.get('edit_field')).toBe('last_name');
-      const label = await within(dialog).findByLabelText(/Label/);
+      const label = await within(dialog).findByLabelText(/Field title/);
       fireEvent.change(label, { target: { value: 'Surname' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
@@ -1615,11 +1615,11 @@ describe('RecordsView', () => {
       render(<RecordsView object="contact" />);
       const dialog = await openField('Score');
       const key = (await within(dialog).findByLabelText('Key')) as HTMLInputElement;
-      const type = within(dialog).getByLabelText('Type') as HTMLInputElement;
+      const type = within(dialog).getByLabelText('Field type') as HTMLInputElement;
       expect([key.value, key.disabled]).toEqual(['score', true]);
       expect([type.value, type.disabled]).toEqual(['Number', true]);
 
-      fireEvent.change(within(dialog).getByLabelText(/Label/), { target: { value: 'Points' } });
+      fireEvent.change(within(dialog).getByLabelText(/Field title/), { target: { value: 'Points' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
       await waitFor(() =>
         expect(
@@ -1633,13 +1633,13 @@ describe('RecordsView', () => {
       fakeBackend([ada()], { admin: true, keepChoice: 'customer' });
       render(<RecordsView object="contact" />);
       const dialog = await openField('Stage');
-      fireEvent.change(await within(dialog).findByLabelText(/Choices/), {
-        target: { value: 'lead' },
-      });
+      fireEvent.click(await within(dialog).findByRole('button', { name: 'Remove customer' }));
       fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
       expect(await within(dialog).findByText(/Records still use 'customer'/)).toBeTruthy();
-      expect((within(dialog).getByLabelText(/Choices/) as HTMLTextAreaElement).value).toBe('lead'); // what was typed is kept
+      // What was done is kept: only the one choice is left in the list.
+      expect((within(dialog).getByLabelText('Choice 1') as HTMLInputElement).value).toBe('lead');
+      expect(within(dialog).queryByLabelText('Choice 2')).toBeNull();
     });
 
     it('asks before removing a field, then drops the column', async () => {
@@ -1677,14 +1677,16 @@ describe('RecordsView', () => {
 
       expect(navigation.params.get('add_field')).toBe('1');
       const dialog = await screen.findByRole('dialog');
-      fireEvent.change(within(dialog).getByLabelText(/Label/), {
+      fireEvent.change(within(dialog).getByLabelText(/Field title/), {
         target: { value: 'Lead source' },
       });
       expect((within(dialog).getByLabelText(/Key/) as HTMLInputElement).value).toBe('lead_source');
-      fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: 'ENUM' } });
-      fireEvent.change(within(dialog).getByLabelText(/Choices/), {
-        target: { value: 'web\n\nreferral\nweb\n' },
-      });
+      fireEvent.change(within(dialog).getByLabelText('Field type'), { target: { value: 'ENUM' } });
+      // Two rows to start with; a third is added, and a repeated name is only listed once.
+      fireEvent.change(within(dialog).getByLabelText('Choice 1'), { target: { value: 'web' } });
+      fireEvent.change(within(dialog).getByLabelText('Choice 2'), { target: { value: 'referral' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add an option' }));
+      fireEvent.change(within(dialog).getByLabelText('Choice 3'), { target: { value: 'web' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Add field' }));
 
       expect(await screen.findByRole('columnheader', { name: /Lead source/ })).toBeTruthy();
@@ -1696,10 +1698,39 @@ describe('RecordsView', () => {
         required: false,
         unique: false,
         filterable: true,
-        config: { options: ['web', 'referral'] },
+        config: { options: ['web', 'referral'], colors: { web: 'red', referral: 'orange' } },
       });
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(navigation.params.has('add_field')).toBe(false);
+    });
+
+    it('sends a description, and the colour picked for a choice', async () => {
+      const backend = fakeBackend([ada()], { admin: true });
+      render(<RecordsView object="contact" />);
+      await waitFor(() => fireEvent.click(screen.getByRole('button', { name: 'Add field' })));
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByLabelText(/Field title/), { target: { value: 'Tier' } });
+      fireEvent.change(within(dialog).getByLabelText('Field type'), { target: { value: 'ENUM' } });
+      fireEvent.change(within(dialog).getByLabelText(/Description/), {
+        target: { value: ' How big the account is ' },
+      });
+      fireEvent.change(within(dialog).getByLabelText('Choice 1'), { target: { value: 'big' } });
+      fireEvent.change(within(dialog).getByLabelText('Choice 2'), { target: { value: 'small' } });
+      // The colour is picked from the dot on the right of the row.
+      fireEvent.click(within(dialog).getByRole('button', { name: /Colour of small/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Blue' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add field' }));
+
+      await waitFor(() =>
+        expect(backend.calls.find((c) => c.path === '/api/v1/objects/contact/fields')?.init?.json)
+          .toMatchObject({
+            config: {
+              options: ['big', 'small'],
+              colors: { big: 'red', small: 'blue' },
+              description: 'How big the account is',
+            },
+          }),
+      );
     });
 
     it('stops following the label once the key is typed by hand', async () => {
@@ -1708,7 +1739,7 @@ describe('RecordsView', () => {
       await waitFor(() => fireEvent.click(screen.getByRole('button', { name: 'Add field' })));
       const dialog = await screen.findByRole('dialog');
       fireEvent.change(within(dialog).getByLabelText(/Key/), { target: { value: 'src' } });
-      fireEvent.change(within(dialog).getByLabelText(/Label/), {
+      fireEvent.change(within(dialog).getByLabelText(/Field title/), {
         target: { value: 'Lead source' },
       });
       expect((within(dialog).getByLabelText(/Key/) as HTMLInputElement).value).toBe('src');
@@ -1719,13 +1750,13 @@ describe('RecordsView', () => {
       render(<RecordsView object="contact" />);
       await waitFor(() => fireEvent.click(screen.getByRole('button', { name: 'Add field' })));
       const dialog = await screen.findByRole('dialog');
-      fireEvent.change(within(dialog).getByLabelText(/Label/), { target: { value: 'Email' } }); // key `email` is taken
+      fireEvent.change(within(dialog).getByLabelText(/Field title/), { target: { value: 'Email' } }); // key `email` is taken
       fireEvent.click(within(dialog).getByRole('button', { name: 'Add field' }));
 
       expect(
         await within(dialog).findByText("Field 'email' already exists on 'contact'"),
       ).toBeTruthy();
-      expect((within(dialog).getByLabelText(/Label/) as HTMLInputElement).value).toBe('Email');
+      expect((within(dialog).getByLabelText(/Field title/) as HTMLInputElement).value).toBe('Email');
     });
 
     it('does not offer a required field while there are records to fill in', async () => {

@@ -16,6 +16,8 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { Separator } from '@/components/ui/separator';
+import { ChoiceEditor, DescriptionField } from '@/components/records/choice-editor';
 import { api, ApiError } from '@/lib/api';
 import {
   editFromField,
@@ -102,25 +104,32 @@ function EditField({
           }}
         >
           <FieldGroup className="gap-4">
-            <Field>
-              <FieldLabel htmlFor="edit-field-label">Label *</FieldLabel>
-              <Input
-                id="edit-field-label"
-                required
-                maxLength={100}
-                value={edit.label}
-                onChange={(e) => change({ label: e.target.value })}
-              />
-            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor="edit-field-label">Field title *</FieldLabel>
+                <Input
+                  id="edit-field-label"
+                  required
+                  maxLength={100}
+                  value={edit.label}
+                  onChange={(e) => change({ label: e.target.value })}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="edit-field-type">Field type</FieldLabel>
+                <Input id="edit-field-type" value={FIELD_TYPE_LABELS[field.type]} disabled readOnly />
+              </Field>
+            </div>
             <Field>
               <FieldLabel htmlFor="edit-field-name">Key</FieldLabel>
               <Input id="edit-field-name" value={field.name} disabled readOnly />
               <FieldDescription>What the API and integrations call this field.</FieldDescription>
             </Field>
-            <Field>
-              <FieldLabel htmlFor="edit-field-type">Type</FieldLabel>
-              <Input id="edit-field-type" value={FIELD_TYPE_LABELS[field.type]} disabled readOnly />
-            </Field>
+            <DescriptionField
+              id="edit-field-description"
+              value={edit.description}
+              onChange={(description) => change({ description })}
+            />
             {field.type === 'LINK' && (
               <Field>
                 <FieldLabel htmlFor="edit-field-target">Links to</FieldLabel>
@@ -158,18 +167,15 @@ function EditField({
             )}
             {field.type === 'ENUM' && (
               <Field>
-                <FieldLabel htmlFor="edit-field-options">Choices *</FieldLabel>
-                <textarea
+                <FieldLabel htmlFor="edit-field-options">Options *</FieldLabel>
+                <ChoiceEditor
                   id="edit-field-options"
-                  required
-                  rows={6}
-                  value={edit.options}
-                  aria-invalid={optionsProblem ? true : undefined}
-                  onChange={(e) => change({ options: e.target.value })}
-                  className="w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
+                  choices={edit.choices}
+                  invalid={!!optionsProblem}
+                  onChange={(choices) => change({ choices })}
                 />
                 <FieldDescription>
-                  One per line. A choice that records still use cannot be removed.
+                  A choice that records still use cannot be removed or renamed.
                 </FieldDescription>
                 {optionsProblem && (
                   <p role="alert" className="text-xs text-destructive">
@@ -179,33 +185,36 @@ function EditField({
               </Field>
             )}
             {field.type !== 'FILE' && (
-            <label className="flex items-center gap-2 text-sm font-medium">
-              <input
-                type="checkbox"
-                checked={edit.filterable}
-                onChange={(e) => change({ filterable: e.target.checked })}
-                className="size-4 accent-primary"
-              />
-              Searchable and sortable
-            </label>
-            )}
-            {field.type !== 'FILE' && (
-            <div>
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={edit.required}
-                  onChange={(e) => change({ required: e.target.checked })}
-                  className="size-4 accent-primary"
-                />
-                Required
-              </label>
-              {hasRecords && !field.required && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Only possible when every record already has a value.
-                </p>
-              )}
-            </div>
+              <>
+                <Separator />
+                <div className="space-y-3">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input
+                      type="checkbox"
+                      checked={edit.filterable}
+                      onChange={(e) => change({ filterable: e.target.checked })}
+                      className="size-4 accent-primary"
+                    />
+                    Searchable and sortable
+                  </label>
+                  <div>
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <input
+                        type="checkbox"
+                        checked={edit.required}
+                        onChange={(e) => change({ required: e.target.checked })}
+                        className="size-4 accent-primary"
+                      />
+                      Required
+                    </label>
+                    {hasRecords && !field.required && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Only possible when every record already has a value.
+                      </p>
+                    )}
+                </div>
+                </div>
+              </>
             )}
           </FieldGroup>
         </form>
