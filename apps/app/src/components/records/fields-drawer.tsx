@@ -21,8 +21,8 @@ import { ChoiceEditor, DescriptionField } from '@/components/records/choice-edit
 import { api, ApiError } from '@/lib/api';
 import {
   editFromField,
-  FIELD_TYPE_LABELS,
   fieldPatchBody,
+  fieldTypeLabel,
   type FieldDef,
   type FieldEdit,
 } from '@/lib/records';
@@ -73,9 +73,9 @@ function EditField({
   };
   const manyProblem =
     problem !== null &&
-    (field.type === 'LINK' || field.type === 'USER' || field.type === 'FILE') &&
+    (field.type === 'LINK' || field.type === 'USER' || field.type === 'FILE' || field.type === 'ENUM') &&
     problem.field !== 'label' &&
-    /more than one|several members|several files/i.test(problem.message);
+    /more than one|several members|several files|several choices/i.test(problem.message);
   const optionsProblem =
     problem &&
     (problem.field === 'config.options' ||
@@ -117,9 +117,34 @@ function EditField({
               </Field>
               <Field>
                 <FieldLabel htmlFor="edit-field-type">Field type</FieldLabel>
-                <Input id="edit-field-type" value={FIELD_TYPE_LABELS[field.type]} disabled readOnly />
+                {field.type === 'ENUM' ? (
+                  // The type of a choice field cannot change, but how many it holds can.
+                  <NativeSelect
+                    id="edit-field-type"
+                    value={edit.many ? 'many' : 'one'}
+                    onChange={(event) => change({ many: event.target.value === 'many' })}
+                  >
+                    <option value="one">Single choice</option>
+                    <option value="many">Multiple choice</option>
+                  </NativeSelect>
+                ) : (
+                  <Input id="edit-field-type" value={fieldTypeLabel(field)} disabled readOnly />
+                )}
               </Field>
             </div>
+            {field.type === 'ENUM' && (
+              <>
+                <p className="-mt-2 text-xs text-muted-foreground">
+                  Going from multiple to single is only possible when no record holds more than one
+                  choice.
+                </p>
+                {problem && manyProblem && (
+                  <p role="alert" className="-mt-2 text-xs text-destructive">
+                    {problem.message}
+                  </p>
+                )}
+              </>
+            )}
             <Field>
               <FieldLabel htmlFor="edit-field-name">Key</FieldLabel>
               <Input id="edit-field-name" value={field.name} disabled readOnly />
@@ -195,7 +220,7 @@ function EditField({
                       onChange={(e) => change({ filterable: e.target.checked })}
                       className="size-4 accent-primary"
                     />
-                    Searchable and sortable
+                    {field.type === 'ENUM' && edit.many ? 'Searchable' : 'Searchable and sortable'}
                   </label>
                   <div>
                     <label className="flex items-center gap-2 text-sm font-medium">

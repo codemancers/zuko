@@ -277,11 +277,17 @@ export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   NUMBER: 'Number',
   BOOLEAN: 'Yes / no',
   TIMESTAMP: 'Date',
-  ENUM: 'Choice',
+  ENUM: 'Single choice',
   LINK: 'Link',
   USER: 'Member',
   FILE: 'File',
 };
+
+/** What a field's type is called: a choice field says whether it holds one choice or several. */
+export const fieldTypeLabel = (field: Pick<FieldDef, 'type' | 'config'>) =>
+  field.type === 'ENUM' && field.config.many === true
+    ? 'Multiple choice'
+    : FIELD_TYPE_LABELS[field.type];
 
 /** A field's key from its label: lowercase letters, digits and underscores, starting with a letter. */
 export function keyFromLabel(label: string): string {
@@ -341,8 +347,10 @@ export function newFieldBody(field: NewField) {
   const user = field.type === 'USER';
   const file = field.type === 'FILE';
   const description = field.description.trim();
+  const several = field.type === 'ENUM' && field.many;
   const config = {
     ...(field.type === 'ENUM' ? choiceConfig(field.choices) : {}),
+    ...(several ? { many: true } : {}),
     ...(link ? { target: field.target, many: field.many } : {}),
     ...(user || file ? { many: field.many } : {}),
     ...(description ? { description } : {}),
@@ -354,7 +362,7 @@ export function newFieldBody(field: NewField) {
     // A link or file is never required (a record is added before it can have either), unique or
     // searched; a list of members cannot be searched.
     required: link || file ? false : field.required,
-    unique: link || user || file ? false : field.unique,
+    unique: link || user || file || several ? false : field.unique,
     filterable: link || file || (user && field.many) ? false : field.filterable,
     ...(Object.keys(config).length > 0 ? { config } : {}),
   };
@@ -368,7 +376,7 @@ export interface FieldEdit {
   description: string;
   /** The choices, in order; only for a choice field. */
   choices: Choice[];
-  /** For a link or user field: whether it holds many. */
+  /** For a choice, link, member or file field: whether it holds many. */
   many: boolean;
 }
 
@@ -411,7 +419,7 @@ export function fieldPatchBody(field: FieldDef, edit: FieldEdit) {
       config.colors = next.colors;
   }
   if (
-    (field.type === 'LINK' || field.type === 'USER' || field.type === 'FILE') &&
+    (field.type === 'LINK' || field.type === 'USER' || field.type === 'FILE' || field.type === 'ENUM') &&
     edit.many !== (field.config.many === true)
   )
     config.many = edit.many;

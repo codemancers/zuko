@@ -1610,6 +1610,24 @@ describe('RecordsView', () => {
       ).toBe(false);
     });
 
+    it('lets a choice field switch between one and several, and shows why it cannot', async () => {
+      const backend = fakeBackend([ada()], { admin: true });
+      render(<RecordsView object="contact" />);
+      const dialog = await openField('Stage');
+      const type = (await within(dialog).findByLabelText('Field type')) as HTMLSelectElement;
+      expect(type.disabled).toBe(false); // the type itself is fixed, but how many it holds is not
+      expect(type.value).toBe('one');
+      fireEvent.change(type, { target: { value: 'many' } });
+      expect(within(dialog).getByLabelText('Searchable')).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(
+          backend.calls.find((c) => c.init?.method === 'PATCH' && c.path.endsWith('/fields/stage'))
+            ?.init?.json,
+        ).toEqual({ config: { many: true } }),
+      );
+    });
+
     it('shows the key and type as disabled inputs', async () => {
       const backend = fakeBackend([ada()], { admin: true });
       render(<RecordsView object="contact" />);
@@ -1730,6 +1748,29 @@ describe('RecordsView', () => {
               description: 'How big the account is',
             },
           }),
+      );
+    });
+
+    it('offers a choice as one or several, and adds one that holds several', async () => {
+      const backend = fakeBackend([ada()], { admin: true });
+      render(<RecordsView object="contact" />);
+      await waitFor(() => fireEvent.click(screen.getByRole('button', { name: 'Add field' })));
+      const dialog = await screen.findByRole('dialog');
+      const type = within(dialog).getByLabelText('Field type') as HTMLSelectElement;
+      expect(Array.from(type.options).map((o) => o.text)).toEqual(
+        expect.arrayContaining(['Single choice', 'Multiple choice', 'Member']),
+      );
+      fireEvent.change(within(dialog).getByLabelText(/Field title/), { target: { value: 'Topics' } });
+      fireEvent.change(type, { target: { value: 'ENUM_MANY' } });
+      expect(within(dialog).getByLabelText('Searchable')).toBeTruthy(); // several cannot be sorted
+      expect(within(dialog).queryByLabelText(/Each value can be used once/)).toBeNull();
+      fireEvent.change(within(dialog).getByLabelText('Choice 1'), { target: { value: 'sales' } });
+      fireEvent.change(within(dialog).getByLabelText('Choice 2'), { target: { value: 'support' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add field' }));
+
+      await waitFor(() =>
+        expect(backend.calls.find((c) => c.path === '/api/v1/objects/contact/fields')?.init?.json)
+          .toMatchObject({ type: 'ENUM', unique: false, config: { options: ['sales', 'support'], many: true } }),
       );
     });
 

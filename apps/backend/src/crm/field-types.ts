@@ -32,6 +32,9 @@ export const MAX_FILES_PER_FIELD = 20;
 
 /** Whether a LINK, USER or FILE field holds several values. */
 export const holdsMany = (field: Pick<FieldDef, 'config'>): boolean => (field.config as { many?: unknown } | null)?.many === true;
+/** A choice field that holds several choices at once, stored as a list. */
+export const holdsSeveralChoices = (field: Pick<FieldDef, 'type' | 'config'>): boolean =>
+  field.type === 'ENUM' && holdsMany(field);
 
 export const enumOptions = (field: Pick<FieldDef, 'config'>): string[] => {
   const options = (field.config as { options?: unknown } | null)?.options;
@@ -67,6 +70,14 @@ function checkValue(field: FieldDef, value: unknown): { value: unknown } | { err
         : fail('INVALID_FIELD', `Field '${field.name}' must be an ISO 8601 timestamp`);
     }
     case 'ENUM':
+      if (holdsMany(field)) {
+        const options = enumOptions(field);
+        return Array.isArray(value) &&
+          value.length > 0 &&
+          value.every((v) => typeof v === 'string' && options.includes(v))
+          ? { value: [...new Set(value as string[])] }
+          : fail('INVALID_FIELD', `Field '${field.name}' must be a list of choices from: ${options.join(', ')}`);
+      }
       return typeof value === 'string' && enumOptions(field).includes(value)
         ? { value }
         : fail('INVALID_FIELD', `Field '${field.name}' must be one of: ${enumOptions(field).join(', ')}`);

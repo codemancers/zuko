@@ -20,6 +20,7 @@ const fields: FieldDef[] = [
   field({ name: 'closed_at', type: 'TIMESTAMP' }),
   field({ name: 'stage', type: 'ENUM', config: { options: ['open', 'won'] } }),
   field({ name: 'source', type: 'TEXT', readOnly: true }),
+  field({ name: 'tags', type: 'ENUM', config: { options: ['a', 'b', 'c'], many: true } }),
 ];
 
 const codes = (r: ReturnType<typeof validateProperties>) => r.errors.map((e) => `${e.field}:${e.code}`);
@@ -106,5 +107,21 @@ describe('FILE fields', () => {
   it('clears with null unless required', () => {
     expect(validateProperties([one], { contract: null }, 'update').clear).toEqual(['contract']);
     expect(codes(validateProperties([{ ...one, required: true }], { contract: null }, 'update'))).toEqual(['contract:REQUIRED_FIELD_MISSING']);
+  });
+
+  it('takes a list of choices, once each, for a field that holds several', () => {
+    const r = validateProperties(fields, { email: 'a@x.com', tags: ['b', 'a', 'b'] }, 'create');
+    expect(r.errors).toEqual([]);
+    expect(r.set['tags']).toEqual(['b', 'a']);
+  });
+
+  it('refuses anything but a non-empty list of listed choices for a field that holds several', () => {
+    for (const tags of ['a', [], ['a', 'z'], [1], ['a', null]]) {
+      expect(codes(validateProperties(fields, { email: 'a@x.com', tags }, 'create'))).toEqual(['tags:INVALID_FIELD']);
+    }
+  });
+
+  it('still takes one choice, not a list, for a field that holds one', () => {
+    expect(codes(validateProperties(fields, { email: 'a@x.com', stage: ['won'] }, 'create'))).toEqual(['stage:INVALID_FIELD']);
   });
 });

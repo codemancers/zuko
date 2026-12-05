@@ -10,6 +10,7 @@ import {
   scopeBody,
   editFromField,
   fieldPatchBody,
+  fieldTypeLabel,
   keyFromLabel,
   newFieldBody,
   propertiesFromValues,
@@ -189,6 +190,16 @@ describe('newFieldBody', () => {
     });
     expect(newFieldBody({ ...base, choices })).not.toHaveProperty('config');
   });
+  it('says a choice field holds several, and then cannot be required to be unique', () => {
+    const choices = [{ name: 'a', color: '' }];
+    const several = newFieldBody({ ...base, type: 'ENUM', many: true, unique: true, choices });
+    expect(several.config).toEqual({ options: ['a'], colors: {}, many: true });
+    expect(several.unique).toBe(false);
+    expect(newFieldBody({ ...base, type: 'ENUM', many: false, choices }).config).toEqual({
+      options: ['a'],
+      colors: {},
+    });
+  });
   it('sends the description, trimmed, for any field, and nothing when it is empty', () => {
     expect(newFieldBody({ ...base, description: '  Where it came from ' }).config).toEqual({
       description: 'Where it came from',
@@ -238,6 +249,15 @@ describe('fieldPatchBody', () => {
     expect(
       fieldPatchBody(stage, { ...edit, choices: [edit.choices[1], edit.choices[0]] }),
     ).toEqual({ config: { options: ['b', 'a'], colors: {} } });
+  });
+  it('sends how many a choice field holds only when that changed', () => {
+    const one = editFromField(stage);
+    expect(fieldPatchBody(stage, { ...one, many: true })).toEqual({ config: { many: true } });
+    const several = field('tags', 'ENUM', { config: { options: ['a'], many: true } });
+    expect(fieldPatchBody(several, editFromField(several))).toEqual({});
+    expect(fieldPatchBody(several, { ...editFromField(several), many: false })).toEqual({
+      config: { many: false },
+    });
   });
   it('sends the description when it changes, and an empty one to remove it', () => {
     const described = field('stage', 'ENUM', { config: { options: ['a'], description: 'Where it is' } });
@@ -485,5 +505,13 @@ describe('link filters in the URL', () => {
     expect(describeFilter([link], { field: 'campaigns', op: 'IN', value: '["7",null]' }, {}, { campaigns: { 7: 'Spring' } })).toBe(
       'Campaigns is any of Spring, (Blank)',
     );
+  });
+});
+
+describe('fieldTypeLabel', () => {
+  it('tells one choice from several, and names the other types plainly', () => {
+    expect(fieldTypeLabel(field('stage', 'ENUM', { config: { options: ['a'] } }))).toBe('Single choice');
+    expect(fieldTypeLabel(field('tags', 'ENUM', { config: { options: ['a'], many: true } }))).toBe('Multiple choice');
+    expect(fieldTypeLabel(field('owner', 'USER'))).toBe('Member');
   });
 });
