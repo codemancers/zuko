@@ -4,6 +4,11 @@ import { NextRequest, NextResponse } from 'next/server';
 // Consent and invitation landings preserve their signed requests through login.
 const publicPages = new Set(['/login', '/signup', '/consent']);
 const publicAssets = new Set(['/favicon.ico', '/icon.svg']);
+// OAuth issuer discovery, served from the backend's /auth/.well-known documents.
+const issuerDiscovery = new Map([
+  ['/.well-known/oauth-authorization-server/auth', '/auth/.well-known/oauth-authorization-server'],
+  ['/.well-known/openid-configuration/auth', '/auth/.well-known/openid-configuration'],
+]);
 
 /** New application routes require a valid session unless explicitly allowlisted here. */
 export async function proxy(request: NextRequest) {
@@ -11,6 +16,11 @@ export async function proxy(request: NextRequest) {
   // withEve proxies /eve/v1/*; route standard OAuth discovery into that namespace.
   if (pathname === '/.well-known/oauth-protected-resource/eve/v1/mcp') {
     return NextResponse.rewrite(new URL('/eve/v1/mcp/metadata', request.url));
+  }
+  const discovery = issuerDiscovery.get(pathname);
+  if (discovery) {
+    const backend = process.env.BACKEND_URL || 'http://localhost:3000';
+    return NextResponse.rewrite(new URL(discovery, backend));
   }
   if (
     publicPages.has(pathname) ||
