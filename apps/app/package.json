@@ -36,7 +36,7 @@
   "nx": {
     "sourceRoot": "apps/app/src",
     "implicitDependencies": [
-      "harness"
+      "@zuko/harness"
     ]
   }
 }

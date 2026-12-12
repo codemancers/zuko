@@ -47,7 +47,13 @@ export default defineConfig({
       timeout: 120_000,
       cwd: workspaceRoot,
       env: {
-        DATABASE_URL: testDatabaseUrl(),
+        // A getter, not a call: nx imports this file to infer the e2e target, on
+        // every graph load, and `testDatabaseUrl()` throws without a database URL.
+        // Read when Playwright starts the server, it still fails loudly for an
+        // e2e run and no longer takes down `nx show projects` and every build.
+        get DATABASE_URL() {
+          return testDatabaseUrl();
+        },
         BETTER_AUTH_SECRET: 'e2e-only-secret-not-for-real-use-0123456789',
         EVE_AUTH_SECRET: 'e2e-only-eve-secret-not-for-real-use-0123456789',
         BACKEND_URL,

@@ -28,6 +28,7 @@
     "vitest": "^5.0.5"
   },
   "nx": {
+    "name": "@zuko/harness",
     "targets": {
       "build": {
         "inputs": [

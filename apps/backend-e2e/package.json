@@ -6,7 +6,7 @@
     "implicitDependencies": [
       "@zuko/backend",
       "@zuko/app",
-      "harness"
+      "@zuko/harness"
     ],
     "targets": {
       "e2e": {

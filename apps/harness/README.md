@@ -126,8 +126,8 @@ Run through Nx from the workspace root:
 
 ```bash
 pnpm nx dev @zuko/app --port=4200
-pnpm nx build harness
-pnpm nx typecheck harness
+pnpm nx build @zuko/harness
+pnpm nx typecheck @zuko/harness
 ```
 
 The web app starts the harness through `eve/next`. Its proxy maps standard
@@ -139,7 +139,7 @@ Backend/harness integration tests are in
 these tests at the dev database. Pass the same `EVE_AUTH_SECRET` to servers
 and tests. The tests cover real OAuth, delegation, revocation, scopes,
 discovery, direct tools and agent invocation ownership without a model key.
-Run `pnpm nx test harness` with `DATABASE_URL` and `TEST_DATABASE_URL` set to
+Run `pnpm nx test @zuko/harness` with `DATABASE_URL` and `TEST_DATABASE_URL` set to
 that same dedicated backend test database to exercise the tool executors against
 real REST services, including mutation validation, audit history and cancellation.
 These integration tests skip when `TEST_DATABASE_URL` is unset. They execute tools
