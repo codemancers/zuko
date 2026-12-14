@@ -37,6 +37,26 @@
     "sourceRoot": "apps/app/src",
     "implicitDependencies": [
       "@zuko/harness"
-    ]
+    ],
+    "targets": {
+      "verify-origins": {
+        "executor": "nx:run-commands",
+        "cache": false,
+        "dependsOn": [
+          "build"
+        ],
+        "options": {
+          "cwd": "{projectRoot}",
+          "command": "O=\"${ZUKO_AGENT_ORIGIN:-$(sed -n 's/^ZUKO_AGENT_ORIGIN=//p' .build.env)}\"; grep -qF \"$O/eve/v1\" .next/routes-manifest.json || { echo \"app build did not bake $O into the rewrites\" >&2; exit 1; }"
+        }
+      },
+      "docker:build": {
+        "dependsOn": [
+          "build",
+          "^build",
+          "verify-origins"
+        ]
+      }
+    }
   }
 }
