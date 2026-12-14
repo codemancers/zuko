@@ -34,12 +34,15 @@ plan supports one.
 
 ## Deploying
 
-Build from the repository root:
+Build with nx, which stages the production dependencies (`pnpm deploy`) first:
 
 ```bash
-docker build -f apps/connect/Dockerfile -t zuko-connect .
-docker run --env-file apps/connect/.env -p 3333:3333 zuko-connect
+pnpm nx docker:build @zuko/connect
+docker run --env-file apps/connect/.env -p 3333:3333 apps-connect
 ```
+
+The image is tagged from the project path (`apps-connect`) unless you pass
+`--args="--tag zuko-connect"`.
 
 Set `KOSHA_PUBLIC_URL` to the deployment's public HTTPS origin and point
 `DATABASE_URL` at a dedicated Postgres database. Pass all secrets at runtime;

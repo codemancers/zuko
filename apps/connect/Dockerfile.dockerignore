@@ -3,8 +3,9 @@
 **/.env
 **/.env.*
 
+# Only the context's own node_modules. `**/node_modules` would also match
+# stage/node_modules, which is the production dependencies the image copies.
 node_modules
-**/node_modules
 .git
 .nx
 .next
