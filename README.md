@@ -281,3 +281,12 @@ Membership and permissions are still enforced by the backend.
 While a setup run is not attached yet, the setup page stays pending and EventSource
 reconnects until reconciliation attaches it. Failed setup refreshes replay the SDK's
 persisted failure event, retaining the failed step and completed earlier steps.
+
+### Password recovery
+
+Use **Forgot password?** on the login page. Reset links are currently delivered manually:
+find `Password reset link:` in the backend logs and share the matching email's URL with the
+verified account owner. In production: `kubectl --context c9s -n production logs deploy/zuko-backend
+-c backend --since=10m`. Treat these logs as credentials. Links expire after one hour and work
+once; completing a reset revokes existing sessions. The request page gives the same response for
+registered and unknown emails. Email delivery is not configured.

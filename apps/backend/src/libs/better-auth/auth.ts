@@ -22,7 +22,15 @@ export function createAuth(
     basePath: AUTH_BASE_PATH,
     database: prismaAdapter(prisma, { provider: 'postgresql' }),
     trustedOrigins: FRONTEND_URL ? [FRONTEND_URL] : [],
-    emailAndPassword: { enabled: true },
+    emailAndPassword: {
+      enabled: true,
+      resetPasswordTokenExpiresIn: 60 * 60,
+      revokeSessionsOnPasswordReset: true,
+      // Administrators deliver these links until email delivery is configured.
+      sendResetPassword: async ({ user, url }) => {
+        console.info('Password reset link:', JSON.stringify({ email: user.email, url }));
+      },
+    },
     advanced: { database: { generateId: 'serial' } },
     // JWT signing serves OAuth access, browser route tokens and CRM delegation; its own token route stays off.
     disabledPaths: ['/token'],

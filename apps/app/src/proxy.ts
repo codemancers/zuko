@@ -3,6 +3,9 @@ import { NextRequest, NextResponse } from 'next/server';
 
 // Consent and invitation landings preserve their signed requests through login.
 const publicPages = new Set(['/login', '/signup', '/consent']);
+// Password recovery must work without a session.
+publicPages.add('/forgot-password');
+publicPages.add('/reset-password');
 const publicAssets = new Set(['/favicon.ico', '/icon.svg']);
 // OAuth issuer discovery, served from the backend's /auth/.well-known documents.
 const issuerDiscovery = new Map([

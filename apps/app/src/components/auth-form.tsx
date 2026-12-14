@@ -140,6 +140,14 @@ export function AuthForm({ mode }: { mode: Mode }) {
                 </Button>
               </div>
               {isSignup && <FieldDescription>Use at least 8 characters.</FieldDescription>}
+              {!isSignup && (
+                <Link
+                  href="/forgot-password"
+                  className="text-sm underline-offset-4 hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              )}
             </Field>
             <Button type="submit" size="lg" className="h-10 w-full" disabled={pending}>
               {pending && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}

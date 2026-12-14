@@ -16,6 +16,8 @@ const request = (path: string, cookie?: string) =>
 it.each([
   '/login',
   '/signup',
+  '/forgot-password',
+  '/reset-password?token=reset-token',
   '/consent?sig=signed',
   '/accept-invitation/invitation',
   '/favicon.ico',
@@ -77,9 +79,12 @@ it('routes public MCP discovery to the harness without checking a web session', 
 it.each([
   ['/.well-known/oauth-authorization-server/auth', '/auth/.well-known/oauth-authorization-server'],
   ['/.well-known/openid-configuration/auth', '/auth/.well-known/openid-configuration'],
-])('serves issuer discovery %s from the backend instead of redirecting to login', async (path, target) => {
-  const response = await proxy(request(path));
-  expect(response.headers.get('location')).toBeNull();
-  expect(response.headers.get('x-middleware-rewrite')).toBe(`http://localhost:3000${target}`);
-  expect(fetch).not.toHaveBeenCalled();
-});
+])(
+  'serves issuer discovery %s from the backend instead of redirecting to login',
+  async (path, target) => {
+    const response = await proxy(request(path));
+    expect(response.headers.get('location')).toBeNull();
+    expect(response.headers.get('x-middleware-rewrite')).toBe(`http://localhost:3000${target}`);
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);
