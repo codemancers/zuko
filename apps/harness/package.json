@@ -7,13 +7,14 @@
     "#*": "./agent/*"
   },
   "scripts": {
-    "build": "eve build",
+    "build": "eve build --skip-sandbox-prewarm && bash tools/stage-migrator.sh",
     "dev": "eve dev",
     "start": "eve start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@workflow/world-postgres": "5.5.0",
     "ai": "^7.0.181",
     "better-auth": "^1.7.25",
     "eve": "1.4.0",
