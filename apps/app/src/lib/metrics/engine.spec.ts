@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Metric } from '@zuko/metrics';
-import { definitionOf, forgetSchema, monthsBack, run, type Reader } from './engine';
+import { definitionOf, monthsBack, run, type Reader } from './engine';
 
 // Every test here is a bug that shipped once. The numbers in them are the
 // numbers that were wrong at the time.
@@ -40,7 +40,6 @@ beforeEach(() => {
   calls.length = 0;
   replies = [];
   schema = [];
-  forgetSchema();
 });
 
 /** Every filter sent to zuko, flattened, in call order. */
@@ -261,6 +260,21 @@ describe('grouping by value', () => {
 });
 
 describe('the definition line', () => {
+  it('does not name the records twice when the scope already does', () => {
+    // Read as "prospects prospects with at least one task" on the page.
+    const metric: Metric = {
+      name: 'Connection type per month',
+      object: 'prospect',
+      needs: ['connection_type'],
+      scope: [{ field: 'tasks', op: 'present', as: 'prospects with at least one task' }],
+      dimension: { kind: 'month', field: 'created_at' },
+    };
+
+    expect(definitionOf(metric)).toBe(
+      'prospects with at least one task, by created at per month',
+    );
+  });
+
   it('states the scope in words a reader can check', () => {
     const metric: Metric = {
       name: 'Campaigns run per month',
@@ -432,7 +446,7 @@ describe('a filtered month chart', () => {
       period: { field: 'created_at' },
       dimension: { kind: 'month', field: 'created_at' },
     };
-    replies = [{ count: 217 }, { count: 0 }, { count: 217 }];
+    replies = [{ count: 217 }, { count: 0 }, { count: 0 }, { count: 217 }];
 
     const result = await run(metric, {
       reader,
@@ -450,7 +464,14 @@ describe('a filtered month chart', () => {
       period: { field: 'created_at' },
       dimension: { kind: 'month', field: 'created_at' },
     };
-    replies = [{ count: 304 }, { count: 0 }, { count: 0 }, { count: 87 }, { count: 217 }];
+    replies = [
+      { count: 304 },
+      { count: 0 },
+      { count: 0 },
+      { count: 0 },
+      { count: 87 },
+      { count: 217 },
+    ];
 
     const result = await run(metric, {
       reader,
@@ -458,5 +479,98 @@ describe('a filtered month chart', () => {
     });
 
     expect(result.rows.map((r) => r.label)).toEqual(['Oct 2026', 'Nov 2026', 'Dec 2026']);
+  });
+});
+
+describe('records a date filter cannot show', () => {
+  it('counts the ones with no date and says so in the caveat', async () => {
+    // Filtering by month is a BETWEEN, so records with no date drop out before
+    // coverage is measured: the field read as 100% complete and the caveat vanished
+    // exactly when the filter was narrowest.
+    schema = [{ name: 'start_date', label: 'start date', type: 'DATE' }];
+    const metric: Metric = {
+      name: 'Campaigns run per month',
+      object: 'campaign',
+      needs: ['start_date'],
+      period: { field: 'start_date' },
+      dimension: { kind: 'month', field: 'start_date' },
+    };
+    // in scope for December, then 3 with no start date at all, none missing, 1 in Dec.
+    replies = [{ count: 1 }, { count: 3 }, { count: 0 }, { count: 1 }];
+
+    const result = await run(metric, {
+      reader,
+      period: { from: '2026-12', to: '2026-12' },
+    });
+
+    expect(result.coverage).toBe(100);
+    expect(result.caveat).toBe('3 campaigns have no start date and appear in no month.');
+  });
+
+  it('says nothing extra when every record has a date', async () => {
+    schema = [{ name: 'start_date', label: 'start date', type: 'DATE' }];
+    const metric: Metric = {
+      name: 'Campaigns run per month',
+      object: 'campaign',
+      needs: ['start_date'],
+      period: { field: 'start_date' },
+      dimension: { kind: 'month', field: 'start_date' },
+    };
+    replies = [{ count: 4 }, { count: 0 }, { count: 0 }, { count: 4 }];
+
+    const result = await run(metric, { reader, period: { from: '2026-12', to: '2026-12' } });
+
+    expect(result.caveat).toBeNull();
+  });
+});
+
+describe('the schema it reads', () => {
+  const monthly: Metric = {
+    name: 'Prospects created per month',
+    object: 'prospect',
+    needs: ['created_at'],
+    period: { field: 'created_at' },
+    dimension: { kind: 'month', field: 'created_at' },
+  };
+
+  it('describes each object once within a run', async () => {
+    schema = [{ name: 'created_at', label: 'Created at', type: 'DATE' }];
+    replies = [{ count: 10 }, { count: 0 }, { count: 10 }];
+
+    await run(monthly, { reader, period: { from: '2026-12', to: '2026-12' } });
+
+    expect(calls.filter((c) => c.name === 'describe')).toHaveLength(1);
+  });
+
+  it('does not carry one run’s schema into the next', async () => {
+    // The cache was a module global keyed by object name, so an organization whose
+    // prospects lack a field was drawn against whichever schema was read first.
+    const scoped: Metric = { ...monthly, needs: ['created_at', 'connection_type'] };
+
+    schema = [
+      { name: 'created_at', label: 'Created at', type: 'DATE' },
+      { name: 'connection_type', label: 'Connection type', type: 'ENUM' },
+    ];
+    replies = [{ count: 10 }, { count: 0 }, { count: 0 }, { count: 10 }];
+    const first = await run(scoped, { reader, period: { from: '2026-12', to: '2026-12' } });
+    expect(first.verdict).not.toBe('no field');
+
+    // A second organization that never added connection_type to its prospects.
+    schema = [{ name: 'created_at', label: 'Created at', type: 'DATE' }];
+    replies = [];
+    const second = await run(scoped, { reader, period: { from: '2026-12', to: '2026-12' } });
+
+    expect(second.verdict).toBe('no field');
+    expect(second.blockedBy).toBe('prospects have no connection type field yet');
+  });
+
+  it('says so when a range is longer than it can draw', async () => {
+    schema = [{ name: 'created_at', label: 'Created at', type: 'DATE' }];
+    replies = [{ count: 500 }, { count: 0 }];
+
+    const result = await run(monthly, { reader, period: { from: '2020-01', to: '2026-12' } });
+
+    expect(result.truncated).toBe('2020-01 to 2026-12 is 84 months; only the first 24 are drawn.');
+    expect(result.rows).toHaveLength(24);
   });
 });

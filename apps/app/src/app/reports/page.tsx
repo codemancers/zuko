@@ -1,8 +1,11 @@
+import { Suspense } from 'react';
+import type { Metadata } from 'next';
 import { Shell } from '@/components/dashboard/shell';
 import { MetricsPanel } from '@/components/reports/metrics-panel';
 import { ReportView } from '@/components/reports/report-view';
+import { Skeleton } from '@/components/ui/skeleton';
 
-export const metadata = { title: 'Reports' };
+export const metadata: Metadata = { title: 'Reports' };
 
 export default function ReportsPage() {
   return (
@@ -18,7 +21,10 @@ export default function ReportsPage() {
         </p>
       </div>
 
-      <MetricsPanel />
+      {/* The heading does not wait on the metric list. */}
+      <Suspense fallback={<Skeleton className="mt-4 h-5 w-72" />}>
+        <MetricsPanel />
+      </Suspense>
 
       <div className="mt-6">
         <ReportView />

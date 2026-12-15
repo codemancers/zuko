@@ -1,7 +1,12 @@
 const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:3000';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:4200';
 
-export type Viewer = { userId: string; groupId: string; cookie: string };
+/**
+ * `groupIds` rides on the frontend token and on every server call: it is how OpenUI
+ * resolves what the organization's reports are shared with. Leave it off one call and
+ * that call sees only the viewer's own reports.
+ */
+export type Viewer = { userId: string; groupIds: [string, ...string[]]; cookie: string };
 
 /**
  * One artifact store serves every deployment, so a group id carries the host as
@@ -29,6 +34,6 @@ export async function viewer(request: Request): Promise<Viewer | null> {
   const userId = session?.user?.id;
   const orgId = session?.session?.activeOrganizationId;
   return userId && orgId
-    ? { userId: String(userId), groupId: groupFor(String(orgId)), cookie }
+    ? { userId: String(userId), groupIds: [groupFor(String(orgId))], cookie }
     : null;
 }

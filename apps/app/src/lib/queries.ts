@@ -1,6 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { loadMetrics } from '@/lib/metrics/store';
 
 export interface ObjectSummary {
   id: string;
@@ -24,9 +23,4 @@ export const permissionsQuery = queryOptions({
       can_manage_integrations?: boolean;
       can_enrich_records?: boolean;
     }>('/api/v1/me', { signal }),
-});
-
-export const salesMetricsQuery = queryOptions({
-  queryKey: ['sales-metrics'],
-  queryFn: ({ signal }) => loadMetrics({ signal }),
 });

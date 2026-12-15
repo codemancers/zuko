@@ -1,5 +1,5 @@
 import { SYSTEM_FIELDS } from '@zuko/metrics';
-import type { Condition, Metric } from '@zuko/metrics';
+import type { Condition, Dimension, Metric } from '@zuko/metrics';
 
 export type Json = Record<string, unknown>;
 
@@ -21,6 +21,8 @@ export type MetricResult = {
   dimensionLabel: string | null;
   measure: string | null;
   horizontal: boolean;
+  /** Set when the chart shows less than the range asked for. */
+  truncated: string | null;
   rows: Row[];
 };
 
@@ -49,6 +51,8 @@ export type RunOptions = {
 };
 
 const MONTHS_BACK = 6;
+/** A bar per month past this is unreadable, and the call count grows with the series. */
+const MAX_MONTHS = 24;
 const MAX_AXIS_VALUES = 60;
 const CONCURRENCY = 6;
 
@@ -146,7 +150,7 @@ function monthsBetween(from: string, to: string) {
   let month = startMonth ?? 1;
   while (
     (year < (endYear ?? 0) || (year === (endYear ?? 0) && month <= (endMonth ?? 12))) &&
-    out.length < 24
+    out.length < MAX_MONTHS
   ) {
     const first = new Date(Date.UTC(year, month - 1, 1));
     const last = new Date(Date.UTC(year, month, 0));
@@ -164,6 +168,12 @@ function monthsBetween(from: string, to: string) {
     }
   }
   return out;
+}
+
+export function monthSpan(from: string, to: string) {
+  const [startYear, startMonth] = from.split('-').map(Number);
+  const [endYear, endMonth] = to.split('-').map(Number);
+  return (endYear ?? 0) * 12 + (endMonth ?? 1) - ((startYear ?? 0) * 12 + (startMonth ?? 1)) + 1;
 }
 
 export function monthsBack(
@@ -203,27 +213,29 @@ async function pooled<T>(tasks: (() => Promise<T>)[], limit = CONCURRENCY): Prom
   return out;
 }
 
-const described = new Map<
-  string,
-  {
-    name: string;
-    label?: string;
-    type: string;
-    config?: { options?: string[] };
-  }[]
->();
-
-export function forgetSchema() {
-  described.clear();
+/**
+ * Describes each object once per run. The cache used to be a module global keyed by
+ * object name alone, which in a server shared by several organizations handed one
+ * organization's field labels and field list to the next, and never noticed a field
+ * added after boot. A run reads one viewer's schema and then throws the cache away.
+ */
+function caching(reader: Reader): Reader {
+  const seen = new Map<string, Promise<{ fields?: FieldInfo[] }>>();
+  return {
+    ...reader,
+    describe(object, signal) {
+      const hit = seen.get(object);
+      if (hit) return hit;
+      const fresh = reader.describe(object, signal);
+      seen.set(object, fresh);
+      return fresh;
+    },
+  };
 }
 
 async function fields(reader: Reader, object: string, signal?: AbortSignal) {
-  const hit = described.get(object);
-  if (hit) return hit;
   const reply = await reader.describe(object, signal);
-  if (!Array.isArray(reply.fields) || reply.fields.length === 0) return [];
-  described.set(object, reply.fields);
-  return reply.fields;
+  return Array.isArray(reply.fields) ? reply.fields : [];
 }
 
 async function labelled(reader: Reader, object: string, field: string, signal?: AbortSignal) {
@@ -247,35 +259,34 @@ async function assertChartable(
 async function seriesValues(
   reader: Reader,
   metric: Metric,
+  field: string,
   signal?: AbortSignal,
 ): Promise<string[]> {
-  const field = metric.series!.field;
   const scoped = metric.scope?.find((c) => c.field === field && c.op === 'in');
   if (scoped && scoped.op === 'in') return scoped.values;
-  const described = await reader.describe(metric.object, signal);
-  return described.fields?.find((f) => f.name === field)?.config?.options ?? [];
+  return (
+    (await fields(reader, metric.object, signal)).find((f) => f.name === field)?.config?.options ??
+    []
+  );
 }
 
 async function monthRows(
   reader: Reader,
   metric: Metric,
+  dimension: Extract<Dimension, { kind: 'month' }>,
   base: Filter[],
   period?: Period,
   signal?: AbortSignal,
 ): Promise<Row[]> {
-  const dimension = metric.dimension as {
-    kind: 'month';
-    field: string;
-    months?: number;
-  };
   const months =
     period?.from && period.to && metric.period
       ? monthsBetween(period.from, period.to)
-      : monthsBack(dimension.months ?? MONTHS_BACK);
-  const splits = metric.series
-    ? (await seriesValues(reader, metric, signal)).map((value) => ({
+      : monthsBack(MONTHS_BACK);
+  const series = metric.series;
+  const splits = series
+    ? (await seriesValues(reader, metric, series.field, signal)).map((value) => ({
         name: value,
-        filter: { field_path: metric.series!.field, operator: 'EQUALS', value },
+        filter: { field_path: series.field, operator: 'EQUALS', value },
       }))
     : [{ name: metric.measure?.toLowerCase() ?? 'records', filter: null }];
 
@@ -297,23 +308,23 @@ async function monthRows(
 async function valueRows(
   reader: Reader,
   metric: Metric,
+  dimension: Extract<Dimension, { kind: 'value' }>,
   base: Filter[],
   signal?: AbortSignal,
 ): Promise<Row[]> {
-  const dimension = metric.dimension as { kind: 'value'; field: string };
-
   await assertChartable(reader, metric.object, dimension.field, signal);
 
-  if (metric.series) {
-    await assertChartable(reader, metric.object, metric.series.field, signal);
-    const values = await seriesValues(reader, metric, signal);
+  const series = metric.series;
+  if (series) {
+    await assertChartable(reader, metric.object, series.field, signal);
+    const values = await seriesValues(reader, metric, series.field, signal);
     const perSeries = await pooled(
       values.map((value) => async () => {
         const rows = await facets(
           reader,
           metric.object,
           dimension.field,
-          [...base, { field_path: metric.series!.field, operator: 'EQUALS', value }],
+          [...base, { field_path: series.field, operator: 'EQUALS', value }],
           signal,
         );
         return rows
@@ -325,7 +336,14 @@ async function valueRows(
           }));
       }),
     );
-    return perSeries.flat().filter((row) => row.value > 0);
+    const rows = perSeries.flat().filter((row) => row.value > 0);
+    const distinct = new Set(rows.map((row) => row.label)).size;
+    if (distinct > MAX_AXIS_VALUES) {
+      throw new Error(
+        `${metric.object}.${dimension.field} has ${distinct} different values, too many for one axis and close enough to one per record to be a list of people rather than a chart.`,
+      );
+    }
+    return rows;
   }
 
   const found = await facets(reader, metric.object, dimension.field, base, signal);
@@ -359,8 +377,11 @@ export const plural = (word: string) =>
 const article = (word: string) => (word && 'aeiou'.includes(word[0]!.toLowerCase()) ? 'an' : 'a');
 
 export function definitionOf(metric: Metric, label: (field: string) => string = readable): string {
+  const them = plural(metric.object).toLowerCase();
   const parts = (metric.scope ?? []).map((c) => {
-    if (c.as) return c.as;
+    // An `as` is a clause, but gets written as a full phrase often enough to be worth
+    // trimming: "prospects" + "prospects with a task" reads as a stutter.
+    if (c.as) return c.as.toLowerCase().startsWith(`${them} `) ? c.as.slice(them.length + 1) : c.as;
     switch (c.op) {
       case 'present':
         return `with a ${label(c.field)}`;
@@ -385,8 +406,9 @@ export function definitionOf(metric: Metric, label: (field: string) => string = 
 
 export async function run(
   metric: Metric,
-  { signal, reader, period }: RunOptions,
+  { signal, reader: source, period }: RunOptions,
 ): Promise<MetricResult> {
+  const reader = caching(source);
   const label = metric.scopeLabel ?? plural(metric.object);
 
   const schema = await fields(reader, metric.object, signal);
@@ -411,12 +433,31 @@ export async function run(
       dimensionLabel: null,
       measure: null,
       horizontal: false,
+      truncated: null,
       rows: [],
     };
   }
 
-  const base = [...scopeFilters(metric), ...periodFilters(metric, period)];
+  const scoped = scopeFilters(metric);
+  const dates = periodFilters(metric, period);
+  const base = [...scoped, ...dates];
   const inScope = await count(reader, metric.object, base, signal);
+
+  /**
+   * A date filter is a BETWEEN, which drops records whose date is null before coverage
+   * is measured: ask for one month and the field being filtered on is suddenly 100%
+   * complete, so the panel stops mentioning the records that can never appear in any
+   * month. Count them against the scope alone and say so.
+   */
+  const undated =
+    dates.length && metric.period
+      ? await count(
+          reader,
+          metric.object,
+          [...scoped, { field_path: metric.period.field, operator: 'IS_NULL' }],
+          signal,
+        )
+      : 0;
 
   const missing = await pooled(
     metric.needs.map(
@@ -430,17 +471,29 @@ export async function run(
   const weakest = metric.needs[missing.indexOf(worst)] ?? metric.needs[0] ?? '';
 
   const weakestLabel = weakest ? await labelled(reader, metric.object, weakest, signal) : '';
+  const undatedNote = undated
+    ? `${undated} ${plural(metric.object)} have no ${await labelled(reader, metric.object, metric.period!.field, signal)} and appear in no month.`
+    : null;
   const dimensionLabel = metric.dimension
     ? await labelled(reader, metric.object, metric.dimension.field, signal)
     : null;
+
+  const span =
+    metric.dimension?.kind === 'month' && metric.period && period?.from && period.to
+      ? { from: period.from, to: period.to, months: monthSpan(period.from, period.to) }
+      : null;
+  const truncated =
+    span && span.months > MAX_MONTHS
+      ? `${span.from} to ${span.to} is ${span.months} months; only the first ${MAX_MONTHS} are drawn.`
+      : null;
 
   const rows =
     verdict === 'impossible'
       ? []
       : metric.dimension?.kind === 'month'
-        ? await monthRows(reader, metric, base, period, signal)
+        ? await monthRows(reader, metric, metric.dimension, base, period, signal)
         : metric.dimension
-          ? await valueRows(reader, metric, base, signal)
+          ? await valueRows(reader, metric, metric.dimension, base, signal)
           : [];
 
   return {
@@ -449,14 +502,15 @@ export async function run(
     coverage: Math.round(coverage),
     verdict,
     caveat:
-      verdict === 'weak' || verdict === 'not viable'
-        ? [
-            `Covers only the ${Math.round(coverage)}% of records that have ${article(weakestLabel)} ${weakestLabel}. The rest are not shown.`,
-            metric.always,
-          ]
-            .filter(Boolean)
-            .join(' ')
-        : (metric.always ?? null),
+      [
+        verdict === 'weak' || verdict === 'not viable'
+          ? `Covers only the ${Math.round(coverage)}% of records that have ${article(weakestLabel)} ${weakestLabel}. The rest are not shown.`
+          : null,
+        undatedNote,
+        metric.always,
+      ]
+        .filter(Boolean)
+        .join(' ') || null,
     blockedBy:
       verdict === 'impossible'
         ? `no record has ${article(weakestLabel)} ${weakestLabel}`
@@ -467,6 +521,7 @@ export async function run(
     dimensionLabel,
     measure: metric.measure ?? null,
     horizontal: metric.horizontal ?? false,
+    truncated,
     rows,
   };
 }

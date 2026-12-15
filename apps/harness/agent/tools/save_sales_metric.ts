@@ -4,6 +4,8 @@ import { crmOutput, crmRequest, recordsPath } from '../lib/backend';
 
 const METRIC_OBJECT = 'sales_metric';
 const records = recordsPath(METRIC_OBJECT);
+const PAGE_SIZE = 200;
+const MAX_PAGES = 100;
 
 type Stored = { results?: { id: string; properties?: { name?: string } }[] };
 
@@ -13,14 +15,21 @@ export default defineTool({
   inputSchema: metricSchema,
   execute: async (input, ctx) => {
     const metric = withNeeds(input);
-    const stored = await crmRequest(ctx, 'POST', `${records}/filter`, {
-      pagination: { page: 1, page_size: 200 },
-    });
-    if (stored && typeof stored === 'object' && 'zuko_error' in stored) return stored;
+    const wanted = metric.name.trim().toLowerCase();
 
-    const match = ((stored as Stored).results ?? []).find(
-      (row) => row.properties?.name?.toLowerCase() === metric.name.trim().toLowerCase(),
-    );
+    // Walk every page: a name found on page two is still the same metric, and missing it
+    // would quietly leave the team with two metrics of the same name.
+    let match: { id: string } | undefined;
+    for (let page = 1; !match && page <= MAX_PAGES; page++) {
+      const stored = await crmRequest(ctx, 'POST', `${records}/filter`, {
+        pagination: { page, page_size: PAGE_SIZE },
+      });
+      if (stored && typeof stored === 'object' && 'zuko_error' in stored) return stored;
+
+      const rows = (stored as Stored).results ?? [];
+      match = rows.find((row) => row.properties?.name?.toLowerCase() === wanted);
+      if (rows.length < PAGE_SIZE) break;
+    }
 
     const properties = {
       name: metric.name,

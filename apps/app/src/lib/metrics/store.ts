@@ -29,23 +29,44 @@ export function parseMetrics(rows: MetricRecord[]): DefinedMetrics {
       continue;
     }
 
-    const result = metricSchema.safeParse(parsed);
+    // The record's own name column wins, so a definition that omits it is not broken.
+    const result = metricSchema.safeParse({ ...(parsed as Record<string, unknown> | null), name });
     if (!result.success) {
       broken.push({ id: row.id, name, problem: problemsOf(result.error).join('; ') });
       continue;
     }
 
-    metrics.push({ id: row.id, metric: withNeeds({ ...result.data, name }) });
+    metrics.push({ id: row.id, metric: withNeeds(result.data) });
   }
 
   return { metrics, broken };
 }
 
+const PAGE_SIZE = 200;
+/** Enough for 20k metrics; a reply that never shrinks stops here rather than never. */
+const MAX_PAGES = 100;
+
+/**
+ * Every metric, not the first page of them: a report that quietly left out the metrics
+ * past the page size would still look complete.
+ */
 export async function loadMetrics(as: As = {}): Promise<DefinedMetrics> {
-  const page = await api<{ results: MetricRecord[] }>(`${RECORDS}/filter`, {
-    ...as,
-    method: 'POST',
-    json: { pagination: { page: 1, page_size: 200 } },
-  });
-  return parseMetrics(page.results);
+  const rows: MetricRecord[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const reply = await api<{
+      results: MetricRecord[];
+      metadata?: { total_elements?: number };
+    }>(`${RECORDS}/filter`, {
+      ...as,
+      cache: 'no-store',
+      method: 'POST',
+      json: { pagination: { page, page_size: PAGE_SIZE } },
+    });
+    rows.push(...reply.results);
+    const total = reply.metadata?.total_elements;
+    if (reply.results.length < PAGE_SIZE || (typeof total === 'number' && rows.length >= total)) {
+      break;
+    }
+  }
+  return parseMetrics(rows);
 }

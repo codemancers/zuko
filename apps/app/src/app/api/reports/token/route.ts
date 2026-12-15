@@ -1,4 +1,5 @@
 import { openui } from '@/lib/reports/openui';
+import { failed } from '@/lib/reports/failure';
 import { viewer } from '@/lib/reports/viewer';
 
 export const runtime = 'nodejs';
@@ -9,11 +10,12 @@ export async function POST(request: Request) {
 
   try {
     const token = await openui.createFrontendToken(
-      { userId: context.userId, groupIds: [context.groupId] },
+      { userId: context.userId, groupIds: context.groupIds },
       { signal: request.signal },
     );
     return Response.json(token, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch {
-    return Response.json({ error: 'Could not create a dashboard token.' }, { status: 502 });
+  } catch (failure) {
+    const { body, status } = failed(failure, 'Could not create a dashboard token.');
+    return Response.json(body, { status });
   }
 }

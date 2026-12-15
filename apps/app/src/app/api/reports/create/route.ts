@@ -1,4 +1,7 @@
+import { OpenUIApiError } from '@openuidev/server';
+import { z } from 'zod';
 import { dashboards, openui } from '@/lib/reports/openui';
+import { failed } from '@/lib/reports/failure';
 import { viewer } from '@/lib/reports/viewer';
 
 export const runtime = 'nodejs';
@@ -6,17 +9,35 @@ export const maxDuration = 300;
 
 const REPORT_TITLE = 'Sales report';
 
+/**
+ * The browser's own words reach the model from here, so they are checked rather than
+ * cast: an unbounded prompt is a bill, and an id of the wrong shape is a wasted call.
+ */
+const body = z.object({
+  id: z.string().min(1).max(128).optional(),
+  prompt: z.string().min(1, 'Say what the report should show.').max(2000),
+});
+
 export async function POST(request: Request) {
   const context = await viewer(request);
   if (!context) return new Response('Unauthorized', { status: 401 });
 
-  const { id, prompt } = (await request.json().catch(() => ({}))) as {
-    id?: string;
-    prompt?: string;
-  };
-  if (!prompt) return Response.json({ error: 'Say what the report should show.' }, { status: 400 });
+  const asked = body.safeParse(await request.json().catch(() => null));
+  if (!asked.success) {
+    return Response.json(
+      {
+        error: {
+          code: 'invalid_input',
+          message: asked.error.issues[0]?.message ?? 'Say what the report should show.',
+        },
+      },
+      { status: 400 },
+    );
+  }
+  const { id, prompt } = asked.data;
 
-  const act = { userId: context.userId, groupIds: [context.groupId], signal: request.signal };
+  const act = { ...context, signal: request.signal };
+  const [group] = context.groupIds;
 
   try {
     const existing =
@@ -29,16 +50,17 @@ export async function POST(request: Request) {
       ? await dashboards
           .edit({ id: existing, prompt }, context, { signal: request.signal })
           .catch((failure: unknown) => {
-            const message = failure instanceof Error ? failure.message : '';
-            if (!/not found|deleted|forbidden/i.test(message)) throw failure;
-            return build();
+            // 404: the report is gone, so build a new one. 403 means the viewer may open
+            // it but not change it — say so instead of quietly giving them a second report.
+            if (failure instanceof OpenUIApiError && failure.status === 404) return build();
+            throw failure;
           })
       : await build();
 
     try {
       await openui.artifacts.share(artifact, {
         type: 'group',
-        id: context.groupId,
+        id: group,
         access: 'edit',
       });
     } catch (failure) {
@@ -47,9 +69,7 @@ export async function POST(request: Request) {
 
     return Response.json({ id: artifact });
   } catch (failure) {
-    return Response.json(
-      { error: failure instanceof Error ? failure.message : 'Could not build the report.' },
-      { status: 502 },
-    );
+    const { body, status } = failed(failure, 'Could not build the report.');
+    return Response.json(body, { status });
   }
 }

@@ -1,14 +1,15 @@
-'use client';
-
-import { useQuery } from '@tanstack/react-query';
+import { cookies } from 'next/headers';
 import Link from 'next/link';
-import { salesMetricsQuery } from '@/lib/queries';
+import { loadMetrics } from '@/lib/metrics/store';
 
-export function MetricsPanel() {
-  const defined = useQuery(salesMetricsQuery);
-
-  if (defined.isPending || defined.isError) return null;
-  const { metrics, broken } = defined.data;
+/**
+ * A Server Component: it only reads, so there is nothing for the browser to do here
+ * and no reason to send it the metric list twice.
+ */
+export async function MetricsPanel() {
+  const { metrics, broken } = await loadMetrics({
+    headers: { cookie: (await cookies()).toString() },
+  });
 
   return (
     <section className="text-muted-foreground mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">

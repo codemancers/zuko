@@ -11,11 +11,14 @@ const records = (object: string) => `/api/v1/objects/${encodeURIComponent(object
 
 export function reader(as: { headers?: HeadersInit } = {}): Reader {
   const groups = (value: Json[]) => (value.length ? { filter_groups: value } : {});
+  // A report is read for its numbers now, so nothing here is cached: say so rather
+  // than leaning on whichever default the framework happens to ship with.
+  const fresh = { ...as, cache: 'no-store' } as const;
 
   return {
     async count(object, filter_groups, signal) {
       const page = await api<Counted>(`${records(object)}/filter`, {
-        ...as,
+        ...fresh,
         signal,
         method: 'POST',
         json: { ...groups(filter_groups), pagination: { page: 1, page_size: 1 } },
@@ -29,7 +32,7 @@ export function reader(as: { headers?: HeadersInit } = {}): Reader {
 
     facets(object, field, filter_groups, signal) {
       return api<Faceted>(`${records(object)}/facets`, {
-        ...as,
+        ...fresh,
         signal,
         method: 'POST',
         json: { field, ...groups(filter_groups) },
@@ -38,7 +41,7 @@ export function reader(as: { headers?: HeadersInit } = {}): Reader {
 
     describe(object, signal) {
       return api<{ fields?: FieldInfo[] }>(`/api/v1/objects/${encodeURIComponent(object)}`, {
-        ...as,
+        ...fresh,
         signal,
       });
     },
