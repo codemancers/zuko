@@ -34,3 +34,11 @@ export const toolScopes: Readonly<Record<string, string>> = {
   // Enrichment writes to the record, so it needs the write scope (and the backend checks the role may enrich).
   enrich_record: 'records:write',
 };
+
+/** Not in toolScopes: auth.ts checks the `agent_*` prefix instead of a per-tool entry. */
+export const AGENT_SCOPE = 'agent:invoke';
+
+/** What the protected-resource metadata advertises. Derived from toolScopes so a new tool's
+ * scope is discoverable the moment it is added here, instead of drifting the way the old
+ * hardcoded ['records:read'] did while five more scopes went live under it. */
+export const ADVERTISED_SCOPES = [...new Set(Object.values(toolScopes)), AGENT_SCOPE];

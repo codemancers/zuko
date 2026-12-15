@@ -2,6 +2,7 @@ import { mcpChannel } from 'eve/channels/mcp';
 import { oauthResource } from 'eve/channels/auth';
 import { zukoAuth } from '../lib/auth';
 import { issuer, mcpResource } from '../lib/backend';
+import { ADVERTISED_SCOPES } from '../lib/scopes';
 
 export default mcpChannel({
   tools: true,
@@ -14,6 +15,10 @@ export default mcpChannel({
     issuer,
     resource: mcpResource,
     metadataPath: '/eve/v1/mcp/metadata',
-    scopes: ['records:read'],
+    // Was hardcoded to ['records:read'] and never updated as toolScopes grew: clients that do
+    // proper OAuth discovery (reading scopes_supported to decide what to request) silently
+    // never learned the other six scopes existed. This doesn't grant anything by itself —
+    // the user still approves whatever a client ends up requesting on the consent page.
+    scopes: ADVERTISED_SCOPES,
   }),
 });

@@ -1,4 +1,4 @@
-import { toolScopes } from './scopes';
+import { AGENT_SCOPE, toolScopes } from './scopes';
 import { verifyBearerToken } from 'better-auth/oauth2';
 import { extractBearerToken, ForbiddenError, type AuthFn } from 'eve/channels/auth';
 import {
@@ -56,7 +56,7 @@ export const zukoAuth =
       if (body?.method === 'tools/call' && typeof body.params?.name === 'string') {
         const name = body.params.name;
         const required = name.startsWith('agent_')
-          ? 'agent:invoke'
+          ? AGENT_SCOPE
           : Object.hasOwn(toolScopes, name)
             ? toolScopes[name]
             : undefined;
