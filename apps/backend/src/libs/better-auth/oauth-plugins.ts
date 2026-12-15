@@ -22,7 +22,16 @@ export const jwtPlugin = () => jwt({ disableSettingJwtHeader: true });
 
 /** MCP clients that identify themselves with a Client ID Metadata Document instead of registering. */
 export const cimdPlugin = () =>
-  cimd({ fetchClientMetadataResource, metadataProfile: 'mcp-2026-07-28' });
+  cimd({
+    fetchClientMetadataResource,
+    metadataProfile: 'mcp-2026-07-28',
+    // Default is ['post_logout_redirect_uris', 'client_uri']. client_uri is display-only (shown
+    // on the consent screen) and several real clients publish one that doesn't share the origin
+    // of their metadata document — e.g. a GitHub Pages-hosted document naming the project's own
+    // domain as client_uri. post_logout_redirect_uris stays origin-bound: unlike client_uri, a
+    // mismatch there is an open-redirect vector, not just a cosmetic one.
+    originBoundFields: ['post_logout_redirect_uris'],
+  });
 
 /**
  * The backend issues OAuth tokens for the harness. The harness owns MCP transport
