@@ -50,8 +50,12 @@ export const oauthProviderPlugin = (prisma: PrismaClient) =>
     consentPage: `${FRONTEND_ORIGIN}/consent`,
     scopes: [...IDENTITY_SCOPES, ...GRANTABLE_SCOPES],
     // Spelled out, with allowedScopes set: the Prisma adapter cannot store the null that
-    // an unset scope list would otherwise become.
-    resources: [{ identifier: HARNESS_RESOURCE, allowedScopes: GRANTABLE_SCOPES }],
+    // an unset scope list would otherwise become. offline_access is allowed too: refresh
+    // tokens keep only these scopes, and one without offline_access is never rotated, so
+    // the connection would end at its first refresh.
+    resources: [
+      { identifier: HARNESS_RESOURCE, allowedScopes: [...GRANTABLE_SCOPES, 'offline_access'] },
+    ],
     // MCP clients (Claude, Cursor, ...) register themselves. Registered clients start
     // with read access only and cannot claim more than the scopes listed here.
     allowDynamicClientRegistration: true,

@@ -104,12 +104,16 @@ describe('discovery', () => {
       `resource_metadata="${new URL('/eve/v1/mcp/metadata', MCP_URL).href}"`,
     );
     expect(res.headers['www-authenticate']).toContain('records:read');
+    // Clients request the challenge's scopes, so without offline_access they get no refresh token.
+    expect(res.headers['www-authenticate']).toContain('offline_access');
   });
 
   it('publishes the protected resource and its authorization server at the origin root', async () => {
     const resource = (await axios.get(MCP_METADATA_URL)).data;
     expect(resource.resource).toBe(MCP_URL);
-    expect(resource.scopes_supported).toEqual(['records:read']);
+    expect(resource.scopes_supported).toEqual(
+      expect.arrayContaining(['records:read', 'schema:read', 'agent:invoke', 'offline_access']),
+    );
     expect(resource.authorization_servers).toEqual([`${BASE}/auth`]);
 
     const server = (await axios.get(`${BASE}/.well-known/oauth-authorization-server/auth`)).data;
@@ -162,7 +166,11 @@ describe('connecting', () => {
       clientName('alice'),
       'openid offline_access records:read records:write',
     );
-    expect(conn.scope.split(' ').sort()).toEqual(['records:read', 'records:write']);
+    expect(conn.scope.split(' ').sort()).toEqual([
+      'offline_access',
+      'records:read',
+      'records:write',
+    ]);
     expect(conn.claims['sub']).toBe(alice.id);
     expect(conn.claims['urn:zuko:org_id']).toBe(acmeId);
     expect(conn.claims['aud']).toContain(MCP_URL);
@@ -183,6 +191,21 @@ describe('connecting', () => {
       Buffer.from(res.data.access_token.split('.')[1], 'base64url').toString(),
     );
     expect(claims['urn:zuko:org_id']).toBe(acmeId);
+    conn = { ...conn, refreshToken: res.data.refresh_token };
+  });
+
+  it('keeps refreshing: each refresh returns the next refresh token', async () => {
+    for (let i = 0; i < 2; i++) {
+      const res = await alice.form('/auth/oauth2/token', {
+        grant_type: 'refresh_token',
+        refresh_token: conn.refreshToken,
+        client_id: conn.clientId,
+        resource: MCP_URL,
+      });
+      expect(res.status).toBe(200);
+      expect(res.data.refresh_token).toBeTruthy();
+      conn = { ...conn, refreshToken: res.data.refresh_token };
+    }
   });
 
   it('rejects garbage and wrongly signed tokens', async () => {
