@@ -292,11 +292,18 @@ export class RecordsService {
         },
       });
       for (const [name, value] of Object.entries(files)) await this.files.set(tx, ctx, created.id, name, value);
+      // The owner starts as the record's assignee too, so it opens already in someone's hands; reassigning it is a separate step.
+      if (ownerId !== null) {
+        await tx.recordAssignment.create({
+          data: { organizationId: ctx.organizationId, recordId: created.id, userId: ownerId, role: 'ASSIGNEE', createdBy: ctx.userId },
+        });
+      }
       await this.logChange(tx, ctx, object, created.id, 'CREATE', {
         ...diff(object, {}, set),
         ...this.fileChanges(object, {}, this.normalizeFiles(object, files)),
         ...(ownerId === null ? {} : { owner_id: { old: null, new: String(ownerId) } }),
         ...(teamId === null ? {} : { team_id: { old: null, new: String(teamId) } }),
+        ...(ownerId === null ? {} : { assigned: { old: null, new: `user:${ownerId}:ASSIGNEE` } }),
       });
       return (await this.dtos(tx, ctx, object, [created]))[0];
     }
