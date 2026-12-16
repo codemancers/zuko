@@ -19,6 +19,8 @@ export default mcpChannel({
     // proper OAuth discovery (reading scopes_supported to decide what to request) silently
     // never learned the other six scopes existed. This doesn't grant anything by itself —
     // the user still approves whatever a client ends up requesting on the consent page.
-    scopes: ADVERTISED_SCOPES,
+    // offline_access is not a tool scope, but clients request only what is listed here: without
+    // it they get no refresh token and must sign in again in a browser every five minutes.
+    scopes: [...ADVERTISED_SCOPES, 'offline_access'],
   }),
 });
