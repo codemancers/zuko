@@ -40,6 +40,7 @@ model User {
   oauthaccesstokens  OauthAccessToken[]
   oauthconsents      OauthConsent[]
   recordEnrichments  RecordEnrichment[]
+  feedback           Feedback[]
 
   @@map("user")
 }
@@ -114,6 +115,7 @@ model Organization {
   roleAccess     RoleObjectAccess[]
   setup          OrganizationSetup?
   setupRunId     String?            @map("setup_run_id")
+  feedback       Feedback[]
 
   @@map("organization")
 }
@@ -392,6 +394,30 @@ model AuditEvent {
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([organizationId, event, createdAt(sort: Desc)])
   @@map("audit_event")
+}
+
+// A note from a person to the Zuko team about the product itself: a bug, a confusing screen, an
+// idea, or praise. Not CRM data: it names no record and carries no business meaning for the
+// organization, but it still belongs to the organization it was sent from and is kept under the
+// same tenant isolation as everything else.
+model Feedback {
+  id             BigInt       @id @default(autoincrement())
+  organizationId BigInt       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         BigInt?      @map("user_id")
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  actorType      String       @map("actor_type") // USER | MCP | AGENT
+  kind           String // bug | idea | confusing | praise | other
+  body           String
+  context        String?
+  // The eve chat session this came from (ctx.session.id in the harness tool), so the exact
+  // conversation can always be opened again at /chat/s/<session_id> even when context is blank.
+  // Null for feedback sent outside a chat session, such as a bare API call.
+  sessionId      String?      @map("session_id")
+  createdAt      DateTime     @default(dbgenerated("timezone('utc'::text, now())")) @map("created_at")
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("feedback")
 }
 
 // ---------------------------------------------------------------------------

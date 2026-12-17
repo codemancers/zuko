@@ -16,6 +16,7 @@ export const CRM_SCOPES = {
   commentsWrite: 'comments:write',
   schemaRead: 'schema:read',
   directoryRead: 'directory:read',
+  feedbackWrite: 'feedback:write',
 } as const;
 
 /** Access-token claim carrying the organization the user chose when they connected. */

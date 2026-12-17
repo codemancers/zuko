@@ -17,6 +17,8 @@ import { DirectoryController } from './directory.controller';
 import { DirectoryService } from './directory.service';
 import { EveController } from './eve.controller';
 import { CrmExceptionFilter } from './errors';
+import { FeedbackController } from './feedback.controller';
+import { FeedbackService } from './feedback.service';
 import { ObjectsController } from './objects.controller';
 import { RecordsController } from './records.controller';
 import { RecordFilesService } from './record-files.service';
@@ -51,6 +53,7 @@ import { SourcesService } from './sources.service';
     EveController,
     HarnessController,
     SourcesController,
+    FeedbackController,
   ],
   providers: [
     SchemaService,
@@ -69,6 +72,7 @@ import { SourcesService } from './sources.service';
     CrmContextService,
     RecordFilesService,
     SourcesService,
+    FeedbackService,
     { provide: APP_FILTER, useClass: CrmExceptionFilter },
   ],
 })
