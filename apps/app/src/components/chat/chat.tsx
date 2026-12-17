@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { activeTurn, activity } from 'eve/events';
 import { useEveAgent, type EveInteractionPart, type EveMessagePart } from 'eve/react';
-import { Bot, CircleStop, LoaderCircle, Send, Sparkles, UserRound, Wrench } from 'lucide-react';
+import { ArrowUp, Bot, CircleStop, LoaderCircle, UserRound, Wrench } from 'lucide-react';
 import { Shell } from '@/components/dashboard/shell';
 import { AttachButton } from '@/components/files/attach-button';
 import { FileChip } from '@/components/files/file-chip';
@@ -17,7 +17,7 @@ import { authClient, useSession } from '@/lib/auth-client';
 import { useOrganizationSetup } from '@/lib/organization-setup';
 import { getEveAccessToken } from '@/lib/eve-auth';
 import { readChatHistory, saveChatHistory } from '@/lib/eve-history';
-import type { AttachedFile } from '@/lib/files';
+import { MAX_FILE_BYTES, type AttachedFile } from '@/lib/files';
 import { cn } from '@/lib/utils';
 
 function InteractionCard({
@@ -166,10 +166,12 @@ function ChatSession({
   sessionId,
   scope,
   organizationName,
+  userName,
 }: {
   sessionId?: string;
   scope: string;
   organizationName: string;
+  userName: string;
 }) {
   const pendingTitle = useRef(
     sessionId
@@ -177,6 +179,15 @@ function ChatSession({
       : 'New chat',
   );
   const bottom = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [composerHeight, setComposerHeight] = useState(120);
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer) return;
+    const observer = new ResizeObserver(() => setComposerHeight(composer.getBoundingClientRect().height));
+    observer.observe(composer);
+    return () => observer.disconnect();
+  }, []);
   const initialSession = useMemo(
     () => (sessionId ? { sessionId, streamIndex: 0 } : undefined),
     [sessionId],
@@ -216,31 +227,26 @@ function ChatSession({
     void agent.respond([answer]);
   };
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-14 shrink-0 items-center border-b px-4 sm:px-6">
-        <div>
-          <h1 className="text-sm font-semibold">Zuko copilot</h1>
-          <p className="text-xs text-muted-foreground">{organizationName}</p>
-        </div>
-        <Button asChild variant="ghost" size="sm" className="ml-auto">
-          <Link href="/chat/new">New chat</Link>
-        </Button>
-      </header>
+  const isEmpty = agent.messages.length === 0;
+  const showConversationLayout = agent.status === 'resuming' || !isEmpty || agent.error !== undefined;
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-8 sm:px-6">
-          {agent.messages.length === 0 && agent.status !== 'resuming' ? (
-            <div className="my-auto py-16 text-center">
-              <span className="mx-auto mb-5 flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                <Sparkles className="size-6" aria-hidden />
-              </span>
-              <h2 className="text-2xl font-semibold tracking-tight">What can I help with?</h2>
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-                Search your CRM, summarize relationships, or make changes with your approval.
-              </p>
-            </div>
-          ) : (
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {showConversationLayout && (
+        <header className="absolute inset-x-0 top-0 z-10 flex h-14 shrink-0 items-center border-b bg-background/95 px-4 backdrop-blur sm:px-6">
+          <div className="mx-auto text-center">
+            <h1 className="text-sm font-semibold">Zuko copilot</h1>
+            <p className="text-xs text-muted-foreground">{organizationName}</p>
+          </div>
+          <Button asChild variant="ghost" size="sm" className="absolute right-4 sm:right-6">
+            <Link href="/chat/new">New chat</Link>
+          </Button>
+        </header>
+      )}
+
+      {showConversationLayout && (
+        <div className="min-h-0 flex-1 overflow-y-auto pt-14" style={{ paddingBottom: composerHeight + 16 }}>
+          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-8 sm:px-6">
             <div className="space-y-7">
               {agent.messages.map((message) => (
                 <article
@@ -289,23 +295,36 @@ function ChatSession({
                         : 'Thinking…'}
                 </output>
               )}
+              {agent.error && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+                >
+                  {agent.error.message}
+                </div>
+              )}
             </div>
-          )}
-          {agent.error && (
-            <div
-              role="alert"
-              className="mt-6 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-            >
-              {agent.error.message}
-            </div>
-          )}
-          <div ref={bottom} />
+            <div ref={bottom} />
+          </div>
         </div>
-      </div>
+      )}
 
-      <div className="shrink-0 border-t bg-background p-3 sm:p-4">
+      <div
+        ref={composerRef}
+        className={cn(
+          'mx-auto w-full px-3 sm:px-4',
+          showConversationLayout
+            ? 'absolute inset-x-0 bottom-0 z-10 flex max-w-3xl flex-col bg-gradient-to-t from-background via-background to-transparent pt-6 pb-4'
+            : 'absolute inset-0 flex max-w-xl flex-col items-center justify-center gap-6',
+        )}
+      >
+        {!showConversationLayout && (
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            Good day{userName ? `, ${userName.split(' ')[0]}` : ''}
+          </h1>
+        )}
         <form
-          className="mx-auto flex max-w-3xl flex-col gap-2 rounded-2xl border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/30"
+          className="mx-auto flex w-full max-w-3xl flex-col gap-1.5 rounded-2xl bg-secondary p-3 shadow-sm focus-within:ring-2 focus-within:ring-ring/30"
           onSubmit={(event) => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -344,24 +363,13 @@ function ChatSession({
               {sendError}
             </p>
           )}
-          <div className="flex items-end gap-2">
-          <AttachButton
-            disabled={disabled || attachments.length >= MAX_MESSAGE_FILES}
-            onUploaded={(files) => {
-              setSendError(undefined);
-              const room = MAX_MESSAGE_FILES - attachments.length;
-              setAttachments((all) => [...all, ...files].slice(0, MAX_MESSAGE_FILES));
-              if (files.length > room)
-                setSendError(`A message can carry at most ${MAX_MESSAGE_FILES} files`);
-            }}
-          />
           <textarea
             name="message"
             rows={1}
             aria-label="Message Zuko copilot"
-            placeholder="Ask about your CRM…"
+            placeholder="Send a message…"
             disabled={disabled}
-            className="max-h-40 min-h-9 min-w-0 flex-1 resize-y bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
+            className="max-h-40 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
@@ -369,21 +377,42 @@ function ChatSession({
               }
             }}
           />
-          {turn ? (
-            <Button
-              type="button"
-              size="icon"
-              variant="outline"
-              aria-label="Stop response"
-              onClick={() => void agent.cancel()}
-            >
-              <CircleStop aria-hidden />
-            </Button>
-          ) : (
-            <Button type="submit" size="icon" aria-label="Send message" disabled={disabled}>
-              <Send aria-hidden />
-            </Button>
-          )}
+          <div className="flex items-center justify-between">
+            <AttachButton
+              variant="ghost"
+              tooltip={`Attach, paste, or drop files · Up to ${MAX_MESSAGE_FILES} files, ${MAX_FILE_BYTES / (1024 * 1024)} MB each`}
+              disabled={disabled || attachments.length >= MAX_MESSAGE_FILES}
+              onUploaded={(files) => {
+                setSendError(undefined);
+                const room = MAX_MESSAGE_FILES - attachments.length;
+                setAttachments((all) => [...all, ...files].slice(0, MAX_MESSAGE_FILES));
+                if (files.length > room)
+                  setSendError(`A message can carry at most ${MAX_MESSAGE_FILES} files`);
+              }}
+            />
+            {turn ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Stop response"
+                className="rounded-full bg-foreground/10 hover:bg-foreground/15"
+                onClick={() => void agent.cancel()}
+              >
+                <CircleStop aria-hidden />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                variant="ghost"
+                aria-label="Send message"
+                disabled={disabled}
+                className="rounded-full bg-foreground/10 hover:bg-foreground/15"
+              >
+                <ArrowUp aria-hidden />
+              </Button>
+            )}
           </div>
         </form>
         <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] text-muted-foreground">
@@ -452,6 +481,7 @@ export function Chat({ sessionId }: { sessionId?: string }) {
         sessionId={sessionId}
         scope={scope}
         organizationName={organization.name}
+        userName={session.user.name}
       />
     </Shell>
   );
