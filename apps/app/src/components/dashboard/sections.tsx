@@ -18,6 +18,8 @@ export type Section = {
   /** Paths under this prefix belong to the section. */
   prefix: string;
   tabs: SectionTab[];
+  /** Sub-links shown under this section in the sidebar itself, when it expands. */
+  links?: SectionTab[];
 };
 
 export const sections: Section[] = [
@@ -27,7 +29,8 @@ export const sections: Section[] = [
     icon: Sparkles,
     href: '/chat/new',
     prefix: '/chat',
-    tabs: [
+    tabs: [],
+    links: [
       { label: 'New chat', href: '/chat/new' },
       { label: 'Your chats', href: '/chat/history' },
       { label: 'Skills' },
