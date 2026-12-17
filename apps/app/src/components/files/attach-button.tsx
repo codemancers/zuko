@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from 'react';
 import { Loader2, Paperclip } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { checkFile, uploadFile, type AttachedFile } from '@/lib/files';
 
 /**
@@ -14,12 +15,17 @@ export function AttachButton({
   multiple = true,
   disabled,
   label = 'Attach files',
+  variant = 'outline',
+  tooltip,
   children,
 }: {
   onUploaded: (files: AttachedFile[]) => void | Promise<void>;
   multiple?: boolean;
   disabled?: boolean;
   label?: string;
+  variant?: React.ComponentProps<typeof Button>['variant'];
+  /** Shown on hover/focus, in place of a persistent caption. */
+  tooltip?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -67,18 +73,38 @@ export function AttachButton({
         data-testid="file-input"
         onChange={(event) => void pick(event.target.files)}
       />
-      <Button
-        type="button"
-        variant="outline"
-        size={children ? 'sm' : 'icon-sm'}
-        aria-label={label}
-        aria-describedby={error ? errorId : undefined}
-        disabled={disabled || busy}
-        onClick={() => input.current?.click()}
-      >
-        {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Paperclip aria-hidden />}
-        {children}
-      </Button>
+      {tooltip ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant={variant}
+              size={children ? 'sm' : 'icon-sm'}
+              aria-label={label}
+              aria-describedby={error ? errorId : undefined}
+              disabled={disabled || busy}
+              onClick={() => input.current?.click()}
+            >
+              {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Paperclip aria-hidden />}
+              {children}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{tooltip}</TooltipContent>
+        </Tooltip>
+      ) : (
+        <Button
+          type="button"
+          variant={variant}
+          size={children ? 'sm' : 'icon-sm'}
+          aria-label={label}
+          aria-describedby={error ? errorId : undefined}
+          disabled={disabled || busy}
+          onClick={() => input.current?.click()}
+        >
+          {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Paperclip aria-hidden />}
+          {children}
+        </Button>
+      )}
       {busy && (
         <output className="text-xs text-muted-foreground">Uploading…</output>
       )}
