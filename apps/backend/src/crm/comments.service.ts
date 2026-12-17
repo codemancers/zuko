@@ -3,12 +3,13 @@ import * as z from 'zod';
 import type { Prisma, RecordChange, RecordComment } from '../generated/prisma/client';
 import type { TenantTransaction } from '../prisma/prisma.service';
 import { CrmContextService, type RequestContext } from './context';
-import { CrmError, forbidden, notFound, parse, validationFailed } from './errors';
+import { forbidden, notFound, parse, validationFailed } from './errors';
 import { idField } from './ids';
 import { assertCan, can } from './permissions';
 import { RecordFilesService, type AttachedFile } from './record-files.service';
 import { RecordsService, toId } from './records.service';
 import { SchemaService, type ObjectWithFields } from './schema.service';
+import { decodeCursor, encodeCursor, newestFirst, RANK, type Cursor, type Kind } from './timeline-cursor';
 
 export const MAX_COMMENT_LENGTH = 10_000;
 const MAX_MENTIONS = 20;
@@ -37,34 +38,6 @@ const pageQuery = z.object({
   before: z.string().max(200).optional(),
 });
 
-type Kind = 'change' | 'comment';
-/** Rows made in the same millisecond sort changes before comments, then by id. */
-const RANK: Record<Kind, number> = { change: 0, comment: 1 };
-
-interface Cursor {
-  at: Date;
-  kind: Kind;
-  id: bigint;
-}
-
-const encodeCursor = (c: Cursor) => Buffer.from(JSON.stringify([c.at.toISOString(), c.kind, String(c.id)])).toString('base64url');
-
-function decodeCursor(raw: string | undefined): Cursor | undefined {
-  if (raw === undefined) {
-    return undefined;
-  }
-  try {
-    const [at, kind, id] = JSON.parse(Buffer.from(raw, 'base64url').toString()) as [string, string, string];
-    const date = new Date(at);
-    if ((kind === 'change' || kind === 'comment') && /^[1-9]\d{0,18}$/.test(id) && !Number.isNaN(date.getTime())) {
-      return { at: date, kind, id: BigInt(id) };
-    }
-  } catch {
-    // fall through
-  }
-  throw new CrmError(400, 'INVALID_CURSOR', "'before' must be a next_before value from an earlier response");
-}
-
 /** Rows of `kind` that sort strictly before the cursor. */
 const beforeCursor = (kind: Kind, cursor: Cursor | undefined) =>
   cursor === undefined
@@ -91,10 +64,6 @@ const idOrNull = (id: bigint | null) => (id === null ? null : String(id));
 type Item =
   | { kind: 'change'; at: Date; id: bigint; row: RecordChange }
   | { kind: 'comment'; at: Date; id: bigint; row: RecordComment };
-
-/** Newest first. */
-const newestFirst = (a: Item, b: Item) =>
-  b.at.getTime() - a.at.getTime() || RANK[b.kind] - RANK[a.kind] || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 
 @Injectable()
 export class CommentsService {

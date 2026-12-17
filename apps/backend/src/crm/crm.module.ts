@@ -2,6 +2,8 @@ import { HarnessController } from './harness.controller';
 import { HarnessGrantsService } from '../libs/eve/harness-grants.service';
 import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
+import { ActivityController } from './activity.controller';
+import { ActivityService } from './activity.service';
 import { AssociationsController } from './associations.controller';
 import { AssociationsService } from './associations.service';
 import { AccessController } from './access.controller';
@@ -42,6 +44,7 @@ import { SourcesService } from './sources.service';
     RecordsController,
     AssociationsController,
     CommentsController,
+    ActivityController,
     SheetLayoutsController,
     AccessController,
     DirectoryController,
@@ -54,6 +57,7 @@ import { SourcesService } from './sources.service';
     RecordsService,
     AssociationsService,
     CommentsService,
+    ActivityService,
     SheetLayoutsService,
     RecordsQueryService,
     AccessService,
