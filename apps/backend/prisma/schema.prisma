@@ -12,6 +12,7 @@ datasource db {
 }
 
 model User {
+  chats              Chat[]
   harnessGrants      HarnessGrant[]
   storedFiles        StoredFile[]
   id                 BigInt              @id @default(autoincrement())
@@ -97,6 +98,7 @@ model Verification {
 }
 
 model Organization {
+  chats          Chat[]
   harnessGrants  HarnessGrant[]
   sheetLayouts   SheetLayout[]
   storedFiles    StoredFile[]
@@ -418,6 +420,25 @@ model Feedback {
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@map("feedback")
+}
+
+// The durable record of a chat with the Zuko copilot: just enough to create its eve session
+// idempotently (requestKey dedupes a retried create call; eveSessionId is set once eve confirms
+// it) and to list someone's own chats later. Message history itself lives in eve, not here.
+model Chat {
+  id             BigInt       @id @default(autoincrement())
+  organizationId BigInt       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         BigInt       @map("user_id")
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  requestKey     String       @map("request_key")
+  eveSessionId   String?      @unique @map("eve_session_id")
+  title          String       @default("New chat")
+  createdAt      DateTime     @default(dbgenerated("timezone('utc'::text, now())")) @map("created_at")
+
+  @@unique([organizationId, userId, requestKey])
+  @@index([organizationId, userId, createdAt(sort: Desc)])
+  @@map("chat")
 }
 
 // ---------------------------------------------------------------------------

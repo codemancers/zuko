@@ -8,6 +8,8 @@ import { AssociationsController } from './associations.controller';
 import { AssociationsService } from './associations.service';
 import { AccessController } from './access.controller';
 import { AccessService } from './access.service';
+import { ChatsController } from './chats.controller';
+import { ChatsService } from './chats.service';
 import { CommentsController } from './comments.controller';
 import { CommentsService } from './comments.service';
 import { SheetLayoutsController } from './sheet-layouts.controller';
@@ -54,6 +56,7 @@ import { SourcesService } from './sources.service';
     HarnessController,
     SourcesController,
     FeedbackController,
+    ChatsController,
   ],
   providers: [
     SchemaService,
@@ -73,6 +76,7 @@ import { SourcesService } from './sources.service';
     RecordFilesService,
     SourcesService,
     FeedbackService,
+    ChatsService,
     { provide: APP_FILTER, useClass: CrmExceptionFilter },
   ],
 })

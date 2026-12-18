@@ -15,6 +15,7 @@ import { Card, CardDescription, CardHeader } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { authClient, useSession } from '@/lib/auth-client';
 import { useOrganizationSetup } from '@/lib/organization-setup';
+import { createChat } from '@/lib/chats';
 import { getEveAccessToken } from '@/lib/eve-auth';
 import { readChatHistory, saveChatHistory } from '@/lib/eve-history';
 import { MAX_FILE_BYTES, type AttachedFile } from '@/lib/files';
@@ -167,11 +168,18 @@ function ChatSession({
   scope,
   organizationName,
   userName,
+  pendingMessage,
+  onFirstSend,
 }: {
   sessionId?: string;
   scope: string;
   organizationName: string;
   userName: string;
+  /** The message that triggered this session's creation; auto-sent once attached below. */
+  pendingMessage?: { text: string; files: AttachedFile[] };
+  /** Set only for a brand-new chat with no session yet: create one (durably, idempotently)
+   * instead of sending straight to eve. */
+  onFirstSend?: (text: string, files: AttachedFile[]) => Promise<void>;
 }) {
   const pendingTitle = useRef(
     sessionId
@@ -192,6 +200,9 @@ function ChatSession({
     () => (sessionId ? { sessionId, streamIndex: 0 } : undefined),
     [sessionId],
   );
+  // This instance was mounted to attach to a session its own parent just created for it
+  // (as opposed to a genuine resume from a bookmarked /chat/s/:id URL).
+  const freshlyCreated = sessionId !== undefined && pendingMessage !== undefined;
   const agent = useEveAgent({
     auth: { bearer: () => getEveAccessToken(scope) },
     initialSession,
@@ -203,7 +214,7 @@ function ChatSession({
         title: pendingTitle.current,
         updatedAt: new Date().toISOString(),
       });
-      if (!sessionId) {
+      if (freshlyCreated) {
         History.prototype.replaceState.call(
           window.history,
           window.history.state,
@@ -218,11 +229,21 @@ function ChatSession({
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [agent.messages, agent.status]);
 
+  // Send the message that caused this chat to be created, once attached to its session.
+  const autoSent = useRef(false);
+  useEffect(() => {
+    if (!pendingMessage || autoSent.current) return;
+    autoSent.current = true;
+    void agent.send(messageContent(pendingMessage.text, pendingMessage.files));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingMessage]);
+
   const [attachments, setAttachments] = useState<AttachedFile[]>([]);
   const [sendError, setSendError] = useState<string>();
+  const [creating, setCreating] = useState(false);
   const turn = activeTurn(agent.view);
   const currentActivity = activity(agent.view);
-  const disabled = agent.status === 'resuming';
+  const disabled = agent.status === 'resuming' || creating;
   const respond = (answer: { interactionId: string; optionId?: string; text?: string }) => {
     void agent.respond([answer]);
   };
@@ -342,6 +363,14 @@ function ChatSession({
               setAttachments(files);
               setSendError(reason instanceof Error ? reason.message : 'The message could not be sent');
             };
+            if (onFirstSend) {
+              setCreating(true);
+              onFirstSend(text, files).catch((reason: unknown) => {
+                setCreating(false);
+                restore(reason);
+              });
+              return;
+            }
             agent.send(messageContent(text, files)).catch(restore);
           }}
         >
@@ -428,6 +457,11 @@ export function Chat({ sessionId }: { sessionId?: string }) {
   const { data: session, isPending } = useSession();
   const { data: organization, isPending: organizationPending } = authClient.useActiveOrganization();
   const setup = useOrganizationSetup();
+  // Stable for this page view, so a retried creation (after a failed first send) resolves to the
+  // same chat instead of creating a second one.
+  const requestKey = useRef<string>(undefined);
+  if (requestKey.current === undefined) requestKey.current = crypto.randomUUID();
+  const [draft, setDraft] = useState<{ eveSessionId: string; message: { text: string; files: AttachedFile[] } }>();
 
   useEffect(() => {
     if (!isPending && !session) router.replace('/login');
@@ -474,14 +508,28 @@ export function Chat({ sessionId }: { sessionId?: string }) {
   }
 
   const scope = `${session.user.id}:${organization.id}`;
+  const effectiveSessionId = sessionId ?? draft?.eveSessionId;
   return (
     <Shell fill>
       <ChatSession
-        key={`${scope}:${sessionId ?? 'new'}`}
-        sessionId={sessionId}
+        key={`${scope}:${effectiveSessionId ?? 'new'}`}
+        sessionId={effectiveSessionId}
         scope={scope}
         organizationName={organization.name}
         userName={session.user.name}
+        pendingMessage={!sessionId ? draft?.message : undefined}
+        onFirstSend={
+          // Only before a chat exists yet: history.replaceState (below) changes the URL bar
+          // without a real navigation, so the `sessionId` route prop never updates and this
+          // must gate on `draft` instead, or every later send would hit this path again.
+          !sessionId && !draft
+            ? async (text, files) => {
+                const chat = await createChat(requestKey.current!);
+                if (!chat.eve_session_id) throw new Error('The chat could not be started');
+                setDraft({ eveSessionId: chat.eve_session_id, message: { text, files } });
+              }
+            : undefined
+        }
       />
     </Shell>
   );
