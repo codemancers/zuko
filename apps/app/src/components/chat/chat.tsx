@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useMutation } from '@tanstack/react-query';
 import { activeTurn, activity } from 'eve/events';
 import { useEveAgent, type EveInteractionPart, type EveMessagePart } from 'eve/react';
 import { ArrowUp, Bot, CircleStop, LoaderCircle, UserRound, Wrench } from 'lucide-react';
@@ -21,6 +22,8 @@ import { readChatHistory, saveChatHistory } from '@/lib/eve-history';
 import { MAX_FILE_BYTES, type AttachedFile } from '@/lib/files';
 import { cn } from '@/lib/utils';
 
+type RespondFn = (answer: { interactionId: string; optionId?: string; text?: string }) => void;
+
 function InteractionCard({
   interaction,
   disabled,
@@ -28,7 +31,7 @@ function InteractionCard({
 }: {
   interaction: EveInteractionPart;
   disabled: boolean;
-  respond: (answer: { interactionId: string; optionId?: string; text?: string }) => void;
+  respond: RespondFn;
 }) {
   const [answer, setAnswer] = useState('');
   const request = interaction.request;
@@ -112,7 +115,7 @@ function MessagePart({
 }: {
   part: EveMessagePart;
   disabled: boolean;
-  respond: (answer: { interactionId: string; optionId?: string; text?: string }) => void;
+  respond: RespondFn;
 }) {
   if (part.type === 'text') return <p className="whitespace-pre-wrap leading-7">{part.text}</p>;
   if (part.type === 'reasoning') return null;
@@ -163,6 +166,232 @@ function messagePartKey(part: EveMessagePart, index: number) {
   return part.id ?? index;
 }
 
+type EveAgent = ReturnType<typeof useEveAgent>;
+
+/**
+ * Pure rendering: everything it needs arrives as props or callbacks. No knowledge of eve,
+ * mutations, or sessions — a storybook/snapshot test could render it with plain fixture props.
+ */
+function ChatView({
+  organizationName,
+  userName,
+  messages,
+  status,
+  error,
+  turn,
+  currentActivity,
+  disabled,
+  attachments,
+  sendError,
+  onSubmit,
+  onCancel,
+  onRemoveAttachment,
+  onAttachmentsUploaded,
+  onRespond,
+}: {
+  organizationName: string;
+  userName: string;
+  messages: EveAgent['messages'];
+  status: EveAgent['status'];
+  error: EveAgent['error'];
+  turn: ReturnType<typeof activeTurn>;
+  currentActivity: ReturnType<typeof activity>;
+  disabled: boolean;
+  attachments: AttachedFile[];
+  sendError: string | undefined;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onCancel: () => void;
+  onRemoveAttachment: (id: string) => void;
+  onAttachmentsUploaded: (files: AttachedFile[]) => void;
+  onRespond: RespondFn;
+}) {
+  const bottom = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, status]);
+
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [composerHeight, setComposerHeight] = useState(120);
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer) return;
+    const observer = new ResizeObserver(() => setComposerHeight(composer.getBoundingClientRect().height));
+    observer.observe(composer);
+    return () => observer.disconnect();
+  }, []);
+
+  const isEmpty = messages.length === 0;
+  const showConversationLayout = status === 'resuming' || !isEmpty || error !== undefined;
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {showConversationLayout && (
+        <header className="absolute inset-x-0 top-0 z-10 flex h-14 shrink-0 items-center border-b bg-background/95 px-4 backdrop-blur sm:px-6">
+          <div className="mx-auto text-center">
+            <h1 className="text-sm font-semibold">Zuko copilot</h1>
+            <p className="text-xs text-muted-foreground">{organizationName}</p>
+          </div>
+          <Button asChild variant="ghost" size="sm" className="absolute right-4 sm:right-6">
+            <Link href="/chat/new">New chat</Link>
+          </Button>
+        </header>
+      )}
+
+      {showConversationLayout && (
+        <div className="min-h-0 flex-1 overflow-y-auto pt-14" style={{ paddingBottom: composerHeight + 16 }}>
+          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-8 sm:px-6">
+            <div className="space-y-7">
+              {messages.map((message) => (
+                <article
+                  key={message.id}
+                  className={cn('flex gap-3', message.role === 'user' && 'flex-row-reverse')}
+                >
+                  <span
+                    className={cn(
+                      'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
+                      message.role === 'assistant' ? 'bg-primary/10 text-primary' : 'bg-muted',
+                    )}
+                  >
+                    {message.role === 'assistant' ? (
+                      <Bot className="size-4" aria-hidden />
+                    ) : (
+                      <UserRound className="size-4" aria-hidden />
+                    )}
+                  </span>
+                  <div
+                    className={cn(
+                      'min-w-0 max-w-[85%] text-sm',
+                      message.role === 'user' &&
+                        'rounded-2xl bg-primary px-4 py-2.5 text-primary-foreground',
+                    )}
+                  >
+                    {message.parts.map((part, index) => (
+                      <MessagePart
+                        key={messagePartKey(part, index)}
+                        part={part}
+                        disabled={disabled}
+                        respond={onRespond}
+                      />
+                    ))}
+                  </div>
+                </article>
+              ))}
+              {(status === 'busy' || status === 'resuming') && (
+                <output className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+                  {status === 'resuming'
+                    ? 'Loading conversation…'
+                    : currentActivity.kind === 'calling'
+                      ? currentActivity.names.join(', ')
+                      : currentActivity.kind === 'waiting-on-interaction'
+                        ? 'Waiting for your response'
+                        : 'Thinking…'}
+                </output>
+              )}
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+                >
+                  {error.message}
+                </div>
+              )}
+            </div>
+            <div ref={bottom} />
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={composerRef}
+        className={cn(
+          'mx-auto w-full px-3 sm:px-4',
+          showConversationLayout
+            ? 'absolute inset-x-0 bottom-0 z-10 flex max-w-3xl flex-col bg-gradient-to-t from-background via-background to-transparent pt-6 pb-4'
+            : 'absolute inset-0 flex max-w-xl flex-col items-center justify-center gap-6',
+        )}
+      >
+        {!showConversationLayout && (
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            Good day{userName ? `, ${userName.split(' ')[0]}` : ''}
+          </h1>
+        )}
+        <form
+          className="mx-auto flex w-full max-w-3xl flex-col gap-1.5 rounded-2xl bg-secondary p-3 shadow-sm focus-within:ring-2 focus-within:ring-ring/30"
+          onSubmit={onSubmit}
+        >
+          {attachments.length > 0 && (
+            <ul aria-label="Attached files" className="flex flex-wrap gap-1.5 px-1 pt-1">
+              {attachments.map((file) => (
+                <li key={file.id} className="min-w-0 max-w-full">
+                  <FileChip file={file} disabled={disabled} onRemove={() => onRemoveAttachment(file.id)} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {sendError && (
+            <p role="alert" className="px-2 text-xs text-destructive">
+              {sendError}
+            </p>
+          )}
+          <textarea
+            name="message"
+            rows={1}
+            aria-label="Message Zuko copilot"
+            placeholder="Send a message…"
+            disabled={disabled}
+            className="max-h-40 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <div className="flex items-center justify-between">
+            <AttachButton
+              variant="ghost"
+              tooltip={`Attach, paste, or drop files · Up to ${MAX_MESSAGE_FILES} files, ${MAX_FILE_BYTES / (1024 * 1024)} MB each`}
+              disabled={disabled || attachments.length >= MAX_MESSAGE_FILES}
+              onUploaded={onAttachmentsUploaded}
+            />
+            {turn ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Stop response"
+                className="rounded-full bg-foreground/10 hover:bg-foreground/15"
+                onClick={onCancel}
+              >
+                <CircleStop aria-hidden />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                variant="ghost"
+                aria-label="Send message"
+                disabled={disabled}
+                className="rounded-full bg-foreground/10 hover:bg-foreground/15"
+              >
+                <ArrowUp aria-hidden />
+              </Button>
+            )}
+          </div>
+        </form>
+        <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] text-muted-foreground">
+          Changes require your approval. Zuko applies your normal permissions.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Owns the session: eve wiring, the send/create mutation, composer draft state. Renders nothing
+ * itself — everything below is handed to ChatView as props.
+ */
 function ChatSession({
   sessionId,
   scope,
@@ -186,16 +415,6 @@ function ChatSession({
       ? (readChatHistory(scope).find((item) => item.sessionId === sessionId)?.title ?? 'Chat')
       : 'New chat',
   );
-  const bottom = useRef<HTMLDivElement>(null);
-  const composerRef = useRef<HTMLDivElement>(null);
-  const [composerHeight, setComposerHeight] = useState(120);
-  useEffect(() => {
-    const composer = composerRef.current;
-    if (!composer) return;
-    const observer = new ResizeObserver(() => setComposerHeight(composer.getBoundingClientRect().height));
-    observer.observe(composer);
-    return () => observer.disconnect();
-  }, []);
   const initialSession = useMemo(
     () => (sessionId ? { sessionId, streamIndex: 0 } : undefined),
     [sessionId],
@@ -225,230 +444,86 @@ function ChatSession({
     },
   });
 
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [agent.messages, agent.status]);
-
-  // Send the message that caused this chat to be created, once attached to its session.
+  // Send the message that caused this chat to be created, once attached to its session. The ref
+  // guard isn't about `pendingMessage` changing (it never does across this instance's life) —
+  // it's there because React's dev-mode StrictMode double-invokes a mount effect, and without it
+  // the message would be sent twice.
   const autoSent = useRef(false);
   useEffect(() => {
     if (!pendingMessage || autoSent.current) return;
     autoSent.current = true;
     void agent.send(messageContent(pendingMessage.text, pendingMessage.files));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingMessage]);
+  }, []);
 
   const [attachments, setAttachments] = useState<AttachedFile[]>([]);
-  const [sendError, setSendError] = useState<string>();
-  const [creating, setCreating] = useState(false);
+  // A client-side validation message (e.g. "too many files"), distinct from sendMessage.error
+  // (a failed create/send): two different kinds of problem, so two different pieces of state.
+  const [attachmentError, setAttachmentError] = useState<string>();
+
+  const sendMessage = useMutation({
+    mutationFn: async ({ text, files }: { text: string; files: AttachedFile[] }) => {
+      if (onFirstSend) await onFirstSend(text, files);
+      else await agent.send(messageContent(text, files));
+    },
+  });
+
   const turn = activeTurn(agent.view);
   const currentActivity = activity(agent.view);
-  const disabled = agent.status === 'resuming' || creating;
-  const respond = (answer: { interactionId: string; optionId?: string; text?: string }) => {
-    void agent.respond([answer]);
+  const disabled = agent.status === 'resuming' || sendMessage.isPending;
+  const sendError = sendMessage.error
+    ? sendMessage.error instanceof Error
+      ? sendMessage.error.message
+      : 'The message could not be sent'
+    : attachmentError;
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const text = String(new FormData(form).get('message') ?? '').trim();
+    if ((!text && attachments.length === 0) || disabled) return;
+    const files = attachments;
+    pendingTitle.current = (text || files[0]?.filename || 'Files').slice(0, 72);
+    setAttachmentError(undefined);
+    form.reset();
+    setAttachments([]);
+    sendMessage.mutate(
+      { text, files },
+      {
+        // Cleared at once above; put back, with the reason, if the message is refused.
+        onError: () => {
+          const box = form.elements.namedItem('message');
+          if (box instanceof HTMLTextAreaElement) box.value = text;
+          setAttachments(files);
+        },
+      },
+    );
   };
 
-  const isEmpty = agent.messages.length === 0;
-  const showConversationLayout = agent.status === 'resuming' || !isEmpty || agent.error !== undefined;
-
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      {showConversationLayout && (
-        <header className="absolute inset-x-0 top-0 z-10 flex h-14 shrink-0 items-center border-b bg-background/95 px-4 backdrop-blur sm:px-6">
-          <div className="mx-auto text-center">
-            <h1 className="text-sm font-semibold">Zuko copilot</h1>
-            <p className="text-xs text-muted-foreground">{organizationName}</p>
-          </div>
-          <Button asChild variant="ghost" size="sm" className="absolute right-4 sm:right-6">
-            <Link href="/chat/new">New chat</Link>
-          </Button>
-        </header>
-      )}
-
-      {showConversationLayout && (
-        <div className="min-h-0 flex-1 overflow-y-auto pt-14" style={{ paddingBottom: composerHeight + 16 }}>
-          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-8 sm:px-6">
-            <div className="space-y-7">
-              {agent.messages.map((message) => (
-                <article
-                  key={message.id}
-                  className={cn('flex gap-3', message.role === 'user' && 'flex-row-reverse')}
-                >
-                  <span
-                    className={cn(
-                      'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full',
-                      message.role === 'assistant' ? 'bg-primary/10 text-primary' : 'bg-muted',
-                    )}
-                  >
-                    {message.role === 'assistant' ? (
-                      <Bot className="size-4" aria-hidden />
-                    ) : (
-                      <UserRound className="size-4" aria-hidden />
-                    )}
-                  </span>
-                  <div
-                    className={cn(
-                      'min-w-0 max-w-[85%] text-sm',
-                      message.role === 'user' &&
-                        'rounded-2xl bg-primary px-4 py-2.5 text-primary-foreground',
-                    )}
-                  >
-                    {message.parts.map((part, index) => (
-                      <MessagePart
-                        key={messagePartKey(part, index)}
-                        part={part}
-                        disabled={disabled}
-                        respond={respond}
-                      />
-                    ))}
-                  </div>
-                </article>
-              ))}
-              {(agent.status === 'busy' || agent.status === 'resuming') && (
-                <output className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-                  {agent.status === 'resuming'
-                    ? 'Loading conversation…'
-                    : currentActivity.kind === 'calling'
-                      ? currentActivity.names.join(', ')
-                      : currentActivity.kind === 'waiting-on-interaction'
-                        ? 'Waiting for your response'
-                        : 'Thinking…'}
-                </output>
-              )}
-              {agent.error && (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-                >
-                  {agent.error.message}
-                </div>
-              )}
-            </div>
-            <div ref={bottom} />
-          </div>
-        </div>
-      )}
-
-      <div
-        ref={composerRef}
-        className={cn(
-          'mx-auto w-full px-3 sm:px-4',
-          showConversationLayout
-            ? 'absolute inset-x-0 bottom-0 z-10 flex max-w-3xl flex-col bg-gradient-to-t from-background via-background to-transparent pt-6 pb-4'
-            : 'absolute inset-0 flex max-w-xl flex-col items-center justify-center gap-6',
-        )}
-      >
-        {!showConversationLayout && (
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            Good day{userName ? `, ${userName.split(' ')[0]}` : ''}
-          </h1>
-        )}
-        <form
-          className="mx-auto flex w-full max-w-3xl flex-col gap-1.5 rounded-2xl bg-secondary p-3 shadow-sm focus-within:ring-2 focus-within:ring-ring/30"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const text = String(new FormData(form).get('message') ?? '').trim();
-            if ((!text && attachments.length === 0) || disabled) return;
-            const files = attachments;
-            pendingTitle.current = (text || files[0]?.filename || 'Files').slice(0, 72);
-            setSendError(undefined);
-            form.reset();
-            setAttachments([]);
-            // Cleared at once; put back, with the reason, if the message is refused.
-            const restore = (reason: unknown) => {
-              const box = form.elements.namedItem('message');
-              if (box instanceof HTMLTextAreaElement) box.value = text;
-              setAttachments(files);
-              setSendError(reason instanceof Error ? reason.message : 'The message could not be sent');
-            };
-            if (onFirstSend) {
-              setCreating(true);
-              onFirstSend(text, files).catch((reason: unknown) => {
-                setCreating(false);
-                restore(reason);
-              });
-              return;
-            }
-            agent.send(messageContent(text, files)).catch(restore);
-          }}
-        >
-          {attachments.length > 0 && (
-            <ul aria-label="Attached files" className="flex flex-wrap gap-1.5 px-1 pt-1">
-              {attachments.map((file) => (
-                <li key={file.id} className="min-w-0 max-w-full">
-                  <FileChip
-                    file={file}
-                    disabled={disabled}
-                    onRemove={() => setAttachments((all) => all.filter((f) => f.id !== file.id))}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-          {sendError && (
-            <p role="alert" className="px-2 text-xs text-destructive">
-              {sendError}
-            </p>
-          )}
-          <textarea
-            name="message"
-            rows={1}
-            aria-label="Message Zuko copilot"
-            placeholder="Send a message…"
-            disabled={disabled}
-            className="max-h-40 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-          />
-          <div className="flex items-center justify-between">
-            <AttachButton
-              variant="ghost"
-              tooltip={`Attach, paste, or drop files · Up to ${MAX_MESSAGE_FILES} files, ${MAX_FILE_BYTES / (1024 * 1024)} MB each`}
-              disabled={disabled || attachments.length >= MAX_MESSAGE_FILES}
-              onUploaded={(files) => {
-                setSendError(undefined);
-                const room = MAX_MESSAGE_FILES - attachments.length;
-                setAttachments((all) => [...all, ...files].slice(0, MAX_MESSAGE_FILES));
-                if (files.length > room)
-                  setSendError(`A message can carry at most ${MAX_MESSAGE_FILES} files`);
-              }}
-            />
-            {turn ? (
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                aria-label="Stop response"
-                className="rounded-full bg-foreground/10 hover:bg-foreground/15"
-                onClick={() => void agent.cancel()}
-              >
-                <CircleStop aria-hidden />
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                size="icon"
-                variant="ghost"
-                aria-label="Send message"
-                disabled={disabled}
-                className="rounded-full bg-foreground/10 hover:bg-foreground/15"
-              >
-                <ArrowUp aria-hidden />
-              </Button>
-            )}
-          </div>
-        </form>
-        <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] text-muted-foreground">
-          Changes require your approval. Zuko applies your normal permissions.
-        </p>
-      </div>
-    </div>
+    <ChatView
+      organizationName={organizationName}
+      userName={userName}
+      messages={agent.messages}
+      status={agent.status}
+      error={agent.error}
+      turn={turn}
+      currentActivity={currentActivity}
+      disabled={disabled}
+      attachments={attachments}
+      sendError={sendError}
+      onSubmit={handleSubmit}
+      onCancel={() => void agent.cancel()}
+      onRemoveAttachment={(id) => setAttachments((all) => all.filter((f) => f.id !== id))}
+      onAttachmentsUploaded={(files) => {
+        setAttachmentError(undefined);
+        const room = MAX_MESSAGE_FILES - attachments.length;
+        setAttachments((all) => [...all, ...files].slice(0, MAX_MESSAGE_FILES));
+        if (files.length > room)
+          setAttachmentError(`A message can carry at most ${MAX_MESSAGE_FILES} files`);
+      }}
+      onRespond={(answer) => void agent.respond([answer])}
+    />
   );
 }
 
