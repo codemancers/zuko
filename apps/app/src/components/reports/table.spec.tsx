@@ -10,8 +10,12 @@ const columns: Column[] = [
   { label: 'Leads', kind: 'number', values: owners.map((name, i) => row(name, 60 - i * 7)) },
 ];
 
+// A person's cell carries their initials beside their name, so read the name itself.
 const names = () =>
-  [...document.querySelectorAll('tbody tr')].map((line) => line.querySelector('td')?.textContent);
+  [...document.querySelectorAll('tbody tr')].map((line) => {
+    const cell = line.querySelector('td');
+    return cell?.querySelector('.truncate')?.textContent ?? cell?.textContent;
+  });
 
 describe('Table', () => {
   it('shows a page of rows at a time', () => {
@@ -97,8 +101,9 @@ describe('Table, drawing records', () => {
     expect(screen.getByText('Priya')).toBeTruthy();
     // A badge is a badge.
     expect(screen.getByText('Qualifying').getAttribute('data-slot')).toBe('badge');
-    // A date carries the day it holds, whatever the reader's locale shows.
-    expect(screen.getByText(new Date('2026-12-18').toLocaleDateString()).closest('time')).toBeTruthy();
+    // A date carries the day it holds, written the way the rest of the app writes dates.
+    const medium = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+    expect(screen.getByText(medium.format(new Date('2026-12-18'))).closest('time')).toBeTruthy();
     expect(screen.getByText('48,000')).toBeTruthy();
   });
 
@@ -115,5 +120,95 @@ describe('Table, drawing records', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Deal/ }));
     expect(names()).toEqual(['Globex pilot', 'Northwind renewal']);
+  });
+});
+
+describe('Table, the way its columns read', () => {
+  const records = [
+    { name: 'Globex pilot', owner: 'Mei Tan', closed: '2026-12-19', amount: 12000 },
+    { name: 'Northwind renewal', owner: 'Priya Nair', closed: '2026-12-18', amount: 48000 },
+    { name: 'Initech rollout', owner: 'Diego Ramos', closed: '2026-11-28', amount: 27400 },
+  ];
+  const fields: Column[] = [
+    { label: 'Deal', kind: 'primary', field: 'name' },
+    { label: 'Owner', kind: 'person', field: 'owner' },
+    { label: 'Closed', kind: 'date', field: 'closed' },
+    { label: 'Amount', kind: 'number', field: 'amount', format: 'currency', currency: 'USD' },
+  ];
+
+  it('shows a person as their initials beside their name', () => {
+    render(<Table columns={fields} records={records} pageSize={10} />);
+    const cell = screen.getByText('Priya Nair').closest('td');
+    expect(cell?.textContent).toContain('PN');
+    expect(cell?.querySelector('[data-slot="avatar"]')).toBeTruthy();
+  });
+
+  it('writes an amount in the currency the report named', () => {
+    render(<Table columns={fields} records={records} pageSize={10} />);
+    expect(screen.getByText(/48,000/).textContent ?? '').toMatch(/\$|USD/);
+  });
+
+  it('writes the same amount in rupees when the report says rupees', () => {
+    const inRupees = fields.map((column) =>
+      column.kind === 'number' ? { ...column, currency: 'INR' } : column,
+    );
+    render(<Table columns={inRupees} records={records} pageSize={10} />);
+    expect(screen.getByText(/48,000/).textContent ?? '').toMatch(/₹|INR/);
+  });
+
+  it('shows a row that belongs to nobody without initials', () => {
+    const unowned = [{ name: 'Orphan deal', owner: 'Unassigned', closed: null, amount: 100 }];
+    render(<Table columns={fields} records={unowned} pageSize={10} />);
+    const cell = screen.getByText('Unassigned').closest('td');
+    // No "U" standing in for a person who does not exist.
+    expect(cell?.textContent).toBe('Unassigned');
+    expect(cell?.querySelector('svg')).toBeTruthy();
+  });
+
+  it('writes a date the way the rest of the app does', () => {
+    render(<Table columns={fields} records={records} pageSize={10} />);
+    const medium = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+    const when = screen.getByText(medium.format(new Date('2026-12-19')));
+    expect(when.closest('time')?.getAttribute('dateTime')).toBe('2026-12-19');
+  });
+
+  it('opens on the column its spec names, the way round it asks for', () => {
+    render(
+      <Table
+        columns={fields}
+        records={records}
+        pageSize={10}
+        defaultSort={{ field: 'closed', direction: 'desc' }}
+      />,
+    );
+    expect(names()).toEqual(['Globex pilot', 'Northwind renewal', 'Initech rollout']);
+    expect(screen.getByRole('columnheader', { name: /Closed/ }).getAttribute('aria-sort')).toBe(
+      'descending',
+    );
+  });
+
+  it('still sorts by hand after opening on a column', () => {
+    render(
+      <Table
+        columns={fields}
+        records={records}
+        pageSize={10}
+        defaultSort={{ field: 'closed', direction: 'desc' }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Closed/ }));
+    expect(names()).toEqual(['Initech rollout', 'Northwind renewal', 'Globex pilot']);
+  });
+
+  it('leaves the rows as they came when the sort names a column it does not have', () => {
+    render(
+      <Table
+        columns={fields}
+        records={records}
+        pageSize={10}
+        defaultSort={{ field: 'nothing', direction: 'desc' }}
+      />,
+    );
+    expect(names()).toEqual(['Globex pilot', 'Northwind renewal', 'Initech rollout']);
   });
 });

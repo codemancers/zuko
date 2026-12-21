@@ -6,9 +6,21 @@ export type ColumnKind = 'text' | 'primary' | 'number' | 'date' | 'person' | 'ba
 /** One record as a report reads it: a flat row of fields. The data layer returns exactly this. */
 export type RecordRow = Record<string, string | number | null>;
 
+/** How a number column reads: a plain count, or an amount of money. */
+export type NumberFormat = 'plain' | 'currency';
+
 export interface Column {
   label: string;
   kind: ColumnKind;
+  /** For a number column: plain by default, or an amount in `currency`. */
+  format?: NumberFormat | null;
+  /**
+   * The ISO code an amount is in, e.g. INR or USD. It comes from the report, because Zuko has
+   * no organisation-wide currency: there is no currency field on Organization. An amount with
+   * no currency named is written as a plain number rather than guessed at, since the wrong
+   * symbol is worse than none.
+   */
+  currency?: string | null;
   /**
    * A metric's rows, for a summary table: one column of what the metric is broken down by, and
    * a column per number. Bound to /results/<id>.
@@ -32,20 +44,55 @@ export type TableRow = Cell[];
 function cellOf(column: Column, row: MetricRow | undefined): Cell {
   if (!row) return { text: '—', value: null };
   if (column.kind === 'number') {
-    return {
-      text: row.value === null ? '—' : new Intl.NumberFormat().format(row.value),
-      value: row.value,
-    };
+    return { text: formatNumber(row.value, column), value: row.value };
   }
   return { text: row.label, value: row.value };
 }
 
-/** A field of a record as the cell it draws: a number keeps its value, anything else its text. */
-function fieldCell(value: string | number | null | undefined): Cell {
-  if (value === null || value === undefined || value === '') return { text: '—', value: null };
-  if (typeof value === 'number') {
-    return { text: new Intl.NumberFormat().format(value), value };
+/**
+ * A number as its column writes it: a plain count, or money in the currency the report named.
+ * No currency named means a plain number — a report in rupees must never be drawn with dollars
+ * because nobody said which, and Zuko holds no organisation-wide currency to fall back on.
+ */
+export function formatNumber(value: number | null, column: Column): string {
+  if (value === null) return '—';
+  if (column.format === 'currency' && column.currency) {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: column.currency,
+      // Whole amounts, because a report is read at a glance, not reconciled.
+      maximumFractionDigits: 0,
+    }).format(value);
   }
+  return new Intl.NumberFormat().format(value);
+}
+
+/**
+ * The words a breakdown uses for the rows that belong to nobody. They are not people, so they
+ * get no initials: "U" reads as someone called U.
+ * ponytail: a list of words, because nothing in the row says whether it names a person; if the
+ * data layer ever marks these rows, read that instead.
+ */
+const NOBODY = new Set(['unassigned', 'unknown', 'none', 'no owner', 'nobody', '']);
+
+/** Whether a person column's cell names somebody at all. */
+export function isSomebody(name: string): boolean {
+  return !NOBODY.has(name.trim().toLowerCase());
+}
+
+/** Initials for someone with no picture: the first letter of their first and last names. */
+export function initials(name: string): string {
+  const words = name.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  const first = words[0][0] ?? '';
+  const last = words.length > 1 ? (words.at(-1)?.[0] ?? '') : '';
+  return `${first}${last}`.toUpperCase();
+}
+
+/** A field of a record as the cell it draws: a number keeps its value, anything else its text. */
+function fieldCell(value: string | number | null | undefined, column: Column): Cell {
+  if (value === null || value === undefined || value === '') return { text: '—', value: null };
+  if (typeof value === 'number') return { text: formatNumber(value, column), value };
   return { text: value, value: null };
 }
 
@@ -56,7 +103,7 @@ function fieldCell(value: string | number | null | undefined): Cell {
  */
 export function recordTableRows(records: RecordRow[], columns: Column[]): TableRow[] {
   return records.map((record) =>
-    columns.map((column) => fieldCell(column.field ? record[column.field] : undefined)),
+    columns.map((column) => fieldCell(column.field ? record[column.field] : undefined, column)),
   );
 }
 
@@ -118,6 +165,13 @@ export function sortRows(
     if (second === '—') return -1;
     return first.localeCompare(second) * way;
   });
+}
+
+/** Which column a spec's defaultSort names, or null when it names none or names one twice over. */
+export function sortColumn(columns: Column[], field: string | null | undefined): number | null {
+  if (!field) return null;
+  const found = columns.findIndex((column) => column.field === field || column.label === field);
+  return found === -1 ? null : found;
 }
 
 /** The rows on one page, counting pages from zero. */

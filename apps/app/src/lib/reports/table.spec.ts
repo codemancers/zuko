@@ -1,8 +1,12 @@
 import {
   firstDirection,
+  formatNumber,
+  initials,
+  isSomebody,
   page,
   pageCount,
   recordTableRows,
+  sortColumn,
   sortRows,
   tableRows,
   type Column,
@@ -175,5 +179,82 @@ describe('firstDirection', () => {
     for (const kind of ['text', 'primary', 'person', 'badge', 'date'] as const) {
       expect(firstDirection(kind)).toBe('asc');
     }
+  });
+});
+
+describe('isSomebody', () => {
+  it('knows a person when it sees one', () => {
+    expect(isSomebody('Priya Nair')).toBe(true);
+    expect(isSomebody('Mei')).toBe(true);
+  });
+
+  it('knows the words a breakdown uses for the rows that belong to nobody', () => {
+    for (const nobody of ['Unassigned', 'unassigned', 'Unknown', 'None', 'No owner', '  ']) {
+      expect(isSomebody(nobody)).toBe(false);
+    }
+  });
+});
+
+describe('initials', () => {
+  it('is the first letter of a first and last name', () => {
+    expect(initials('Priya Nair')).toBe('PN');
+    expect(initials('sam okonkwo')).toBe('SO');
+  });
+  it('is one letter for one name', () => expect(initials('Unassigned')).toBe('U'));
+  it('skips the middle names', () => expect(initials('Ada Grace King')).toBe('AK'));
+  it('has something to show for no name at all', () => expect(initials('  ')).toBe('?'));
+});
+
+describe('formatNumber', () => {
+  const plain: Column = { label: 'Leads', kind: 'number' };
+  const money: Column = { label: 'Amount', kind: 'number', format: 'currency', currency: 'USD' };
+
+  it('writes a plain count with its thousands marked', () =>
+    expect(formatNumber(48000, plain)).toBe('48,000'));
+
+  it('writes an amount in the currency the report named, to the whole unit', () => {
+    const written = formatNumber(48000, money);
+    expect(written).toContain('48,000');
+    expect(written).toMatch(/\$|USD/);
+    expect(written).not.toContain('.00');
+  });
+
+  it('writes rupees as rupees', () => {
+    const rupees: Column = {
+      label: 'Amount',
+      kind: 'number',
+      format: 'currency',
+      currency: 'INR',
+    };
+    expect(formatNumber(48000, rupees)).toMatch(/₹|INR/);
+    expect(formatNumber(48000, rupees)).not.toMatch(/\$/);
+  });
+
+  it('writes a plain number when no currency was named, rather than guessing one', () => {
+    // Zuko holds no organisation-wide currency, so an unnamed one must not become dollars.
+    const written = formatNumber(48000, { label: 'Amount', kind: 'number', format: 'currency' });
+    expect(written).toBe('48,000');
+    expect(written).not.toMatch(/\$|₹|USD/);
+  });
+
+  it('shows a dash for nothing, in either format', () => {
+    expect(formatNumber(null, plain)).toBe('—');
+    expect(formatNumber(null, money)).toBe('—');
+  });
+});
+
+describe('sortColumn', () => {
+  const columns: Column[] = [
+    { label: 'Deal', kind: 'primary', field: 'name' },
+    { label: 'Closed', kind: 'date', field: 'closed' },
+  ];
+
+  it('finds the column by the field it reads', () => expect(sortColumn(columns, 'closed')).toBe(1));
+  it('finds it by its label too', () => expect(sortColumn(columns, 'Deal')).toBe(0));
+  it('is nothing when no column answers to that name', () =>
+    expect(sortColumn(columns, 'owner')).toBeNull());
+  it('is nothing when nothing was asked for', () => {
+    expect(sortColumn(columns, null)).toBeNull();
+    expect(sortColumn(columns, undefined)).toBeNull();
   });
 });

@@ -132,10 +132,21 @@ export const reportCatalog = defineCatalog(schema, {
             values: metricResults.nullable(),
             /** For a table of records: the field in each record this column reads. */
             field: z.string().nullable(),
+            /** A number column reads plain unless it is money. */
+            format: z.enum(['plain', 'currency']).nullable(),
+            /** The ISO code an amount is in, e.g. USD. */
+            currency: z.string().nullable(),
           }),
         ),
         records: recordRows.nullable(),
         pageSize: z.number().int().positive().nullable(),
+        defaultSort: z
+          .object({
+            /** The column to open sorted by, named by its field or its label. */
+            field: z.string(),
+            direction: z.enum(['asc', 'desc']),
+          })
+          .nullable(),
       }),
       description:
         'Rows in full, sortable by any column and read a page at a time (pageSize, ten by ' +
@@ -143,7 +154,9 @@ export const reportCatalog = defineCatalog(schema, {
         '{ "$state": "/records/<id>" } and give each column the field it reads — this is where ' +
         'a name, a person, a stage or a date comes from. Or a summary of metrics: leave records ' +
         'out and bind each column\'s values to { "$state": "/results/<id>" }, where a number ' +
-        'column shows that metric\'s numbers and any other kind shows what it is broken down by.',
+        'column shows that metric\'s numbers and any other kind shows what it is broken down by. ' +
+        'defaultSort opens the table on a column of its choosing; without it the rows arrive in ' +
+        'the order the data came back.',
     },
 
     Leaderboard: {

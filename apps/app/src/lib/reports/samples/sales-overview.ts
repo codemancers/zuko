@@ -8,49 +8,46 @@ import type { Spec } from '@json-render/core';
 /** Metric results by metric id, and records by record set id, exactly as report state holds them. */
 export const salesOverviewState = {
   records: {
+    // The fields a deal actually has: name, stage and expected close (see the standard objects
+    // the backend provisions). Nothing here is money: Zuko has no currency to write it in.
     deals_won: [
       {
         name: 'Northwind renewal',
         owner: 'Priya Nair',
         stage: 'Closed won',
-        closed: '2026-12-18',
-        amount: 48000,
+        expected_close_date: '2026-12-18',
       },
       {
         name: 'Acme expansion',
         owner: 'Sam Okonkwo',
         stage: 'Closed won',
-        closed: '2026-12-11',
-        amount: 31500,
+        expected_close_date: '2026-12-11',
       },
       {
         name: 'Globex pilot',
         owner: 'Mei Tan',
         stage: 'Closed won',
-        closed: '2026-12-19',
-        amount: 12000,
+        expected_close_date: '2026-12-19',
       },
       {
         name: 'Initech rollout',
         owner: 'Diego Ramos',
         stage: 'Closed won',
-        closed: '2026-11-28',
-        amount: 27400,
+        expected_close_date: '2026-11-28',
       },
       {
         name: 'Umbrella upgrade',
         owner: 'Priya Nair',
         stage: 'Closed won',
-        closed: '2026-12-02',
-        amount: 9800,
+        expected_close_date: '2026-12-02',
       },
       {
         name: 'Soylent refresh',
-        owner: 'Mei Tan',
+        // Nobody owns this one yet.
+        owner: 'Unassigned',
         stage: 'Closed won',
         // Nothing came back for this one.
-        closed: null,
-        amount: 15200,
+        expected_close_date: null,
       },
     ],
   },
@@ -236,29 +233,38 @@ export const salesOverviewSpec: Spec = {
       props: {
         pageSize: 5,
         records: null,
+        defaultSort: null,
         columns: [
           {
             label: 'Owner',
             kind: 'person',
             field: null,
+            format: null,
+            currency: null,
             values: { $state: '/results/leads_by_owner' },
           },
           {
             label: 'Leads',
             kind: 'number',
             field: null,
+            format: null,
+            currency: null,
             values: { $state: '/results/leads_by_owner' },
           },
           {
             label: 'Meetings',
             kind: 'number',
             field: null,
+            format: null,
+            currency: null,
             values: { $state: '/results/meetings_by_owner' },
           },
           {
             label: 'Deals won',
             kind: 'number',
             field: null,
+            format: null,
+            currency: null,
             values: { $state: '/results/deals_won_by_owner' },
           },
         ],
@@ -291,12 +297,40 @@ export const salesOverviewSpec: Spec = {
       props: {
         pageSize: 5,
         records: { $state: '/records/deals_won' },
+        defaultSort: { field: 'expected_close_date', direction: 'desc' },
         columns: [
-          { label: 'Deal', kind: 'primary', field: 'name', values: null },
-          { label: 'Owner', kind: 'person', field: 'owner', values: null },
-          { label: 'Stage', kind: 'badge', field: 'stage', values: null },
-          { label: 'Closed', kind: 'date', field: 'closed', values: null },
-          { label: 'Amount', kind: 'number', field: 'amount', values: null },
+          {
+            label: 'Deal',
+            kind: 'primary',
+            field: 'name',
+            values: null,
+            format: null,
+            currency: null,
+          },
+          {
+            label: 'Owner',
+            kind: 'person',
+            field: 'owner',
+            values: null,
+            format: null,
+            currency: null,
+          },
+          {
+            label: 'Stage',
+            kind: 'badge',
+            field: 'stage',
+            values: null,
+            format: null,
+            currency: null,
+          },
+          {
+            label: 'Expected close',
+            kind: 'date',
+            field: 'expected_close_date',
+            values: null,
+            format: null,
+            currency: null,
+          },
         ],
       },
       children: [],

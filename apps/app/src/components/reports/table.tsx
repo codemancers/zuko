@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, UserRound } from 'lucide-react';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,9 +15,12 @@ import {
 } from '@/components/ui/table';
 import {
   firstDirection,
+  initials,
+  isSomebody,
   page,
   pageCount,
   recordTableRows,
+  sortColumn,
   sortRows,
   tableRows,
   type Cell,
@@ -24,12 +28,17 @@ import {
   type RecordRow,
 } from '@/lib/reports/table';
 
+// The app writes dates this way elsewhere (see components/records/record-files.tsx).
+const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
 export interface TableProps {
   columns: Column[];
   /** Records to draw, each column reading its own field. Left out, the columns' metrics are. */
   records?: RecordRow[] | null;
   /** How many rows a page holds. Left out, ten. */
   pageSize: number | null;
+  /** Which column the table opens sorted by, named by its field or its label. */
+  defaultSort?: { field: string; direction: 'asc' | 'desc' } | null;
 }
 
 /** A cell reads the way its column says it should. */
@@ -37,11 +46,28 @@ function CellText({ cell, kind }: { cell: Cell; kind: Column['kind'] }) {
   if (cell.text === '—') return <span className="text-muted-foreground">—</span>;
   if (kind === 'badge') return <Badge variant="secondary">{cell.text}</Badge>;
   if (kind === 'primary') return <span className="font-medium">{cell.text}</span>;
+  if (kind === 'person') {
+    const somebody = isSomebody(cell.text);
+    return (
+      <span className="flex items-center gap-2">
+        <Avatar className="size-6">
+          <AvatarFallback className={somebody ? 'text-[10px]' : 'text-muted-foreground'}>
+            {somebody ? (
+              initials(cell.text)
+            ) : (
+              <UserRound className="size-3.5" aria-hidden />
+            )}
+          </AvatarFallback>
+        </Avatar>
+        <span className={`truncate ${somebody ? '' : 'text-muted-foreground'}`}>{cell.text}</span>
+      </span>
+    );
+  }
   if (kind === 'date') {
     const when = new Date(cell.text);
     return (
       <time dateTime={cell.text}>
-        {Number.isNaN(when.getTime()) ? cell.text : when.toLocaleDateString()}
+        {Number.isNaN(when.getTime()) ? cell.text : day.format(when)}
       </time>
     );
   }
@@ -53,9 +79,13 @@ function CellText({ cell, kind }: { cell: Cell; kind: Column['kind'] }) {
  * Sorting and paging happen here because a report holds what it was given; a table too long to
  * hold will be paged by the data layer instead.
  */
-export function Table({ columns, records, pageSize }: TableProps) {
+export function Table({ columns, records, pageSize, defaultSort }: TableProps) {
   const size = pageSize ?? 10;
-  const [sort, setSort] = useState<{ column: number; direction: 'asc' | 'desc' } | null>(null);
+  const opening = useMemo(() => {
+    const column = sortColumn(columns, defaultSort?.field);
+    return column === null || !defaultSort ? null : { column, direction: defaultSort.direction };
+  }, [columns, defaultSort]);
+  const [sort, setSort] = useState<{ column: number; direction: 'asc' | 'desc' } | null>(opening);
   const [index, setIndex] = useState(0);
 
   const rows = useMemo(
@@ -106,7 +136,7 @@ export function Table({ columns, records, pageSize }: TableProps) {
                   <button
                     type="button"
                     onClick={() => sortBy(position)}
-                    className={`flex w-full items-center gap-1 hover:text-foreground ${
+                    className={`flex w-full items-center gap-1 text-xs font-medium tracking-wide uppercase hover:text-foreground ${
                       numeric(column.kind) ? 'justify-end' : 'justify-start'
                     }`}
                   >
