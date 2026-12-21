@@ -8,6 +8,13 @@ import type { Spec } from '@json-render/core';
 /** Metric results by metric id, exactly as report state holds them. */
 export const salesOverviewState = {
   results: {
+    leads_total: [{ series: 'Leads', label: 'This month', value: 173, previous: 248 }],
+    deals_created: [{ series: 'Deals created', label: 'This month', value: 62, previous: 54 }],
+    deals_won: [{ series: 'Deals won', label: 'This month', value: 34, previous: 29 }],
+    // Nothing to compare against: this one started being counted this month.
+    deals_lost: [{ series: 'Deals lost', label: 'This month', value: 18 }],
+    // Counted, but nothing came back for the period.
+    meetings_booked: [{ series: 'Meetings booked', label: 'This month', value: null }],
     leads_by_month: [
       { series: 'Leads', label: '2026-07', value: 182, previous: 164 },
       { series: 'Leads', label: '2026-08', value: 204, previous: 182 },
@@ -44,8 +51,64 @@ export const salesOverviewSpec: Spec = {
     pipeline: {
       type: 'Section',
       props: { title: 'Pipeline', description: 'How work is coming in and moving through.' },
-      children: ['pipeline-row', 'pipeline-detail-row'],
+      children: ['pipeline-kpis', 'pipeline-row', 'pipeline-detail-row'],
     },
+    'pipeline-kpis': {
+      type: 'Kpis',
+      props: {},
+      children: ['kpi-leads', 'kpi-created', 'kpi-won', 'kpi-lost', 'kpi-meetings'],
+    },
+    'kpi-leads': {
+      type: 'Kpi',
+      props: {
+        label: 'Leads',
+        results: { $state: '/results/leads_total' },
+        format: 'number',
+        goodWhen: 'up',
+      },
+      children: [],
+    },
+    'kpi-created': {
+      type: 'Kpi',
+      props: {
+        label: 'Deals created',
+        results: { $state: '/results/deals_created' },
+        format: 'number',
+        goodWhen: 'up',
+      },
+      children: [],
+    },
+    'kpi-won': {
+      type: 'Kpi',
+      props: {
+        label: 'Deals won',
+        results: { $state: '/results/deals_won' },
+        format: 'number',
+        goodWhen: 'up',
+      },
+      children: [],
+    },
+    'kpi-lost': {
+      type: 'Kpi',
+      props: {
+        label: 'Deals lost',
+        results: { $state: '/results/deals_lost' },
+        format: 'number',
+        goodWhen: 'down',
+      },
+      children: [],
+    },
+    'kpi-meetings': {
+      type: 'Kpi',
+      props: {
+        label: 'Meetings booked',
+        results: { $state: '/results/meetings_booked' },
+        format: 'number',
+        goodWhen: 'up',
+      },
+      children: [],
+    },
+
     'pipeline-row': {
       type: 'Row',
       props: { height: '320' },
