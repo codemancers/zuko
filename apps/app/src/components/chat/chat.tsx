@@ -210,23 +210,13 @@ function ChatView({
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, status]);
 
-  const composerRef = useRef<HTMLDivElement>(null);
-  const [composerHeight, setComposerHeight] = useState(120);
-  useEffect(() => {
-    const composer = composerRef.current;
-    if (!composer) return;
-    const observer = new ResizeObserver(() => setComposerHeight(composer.getBoundingClientRect().height));
-    observer.observe(composer);
-    return () => observer.disconnect();
-  }, []);
-
   const isEmpty = messages.length === 0;
   const showConversationLayout = status === 'resuming' || !isEmpty || error !== undefined;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {showConversationLayout && (
-        <header className="absolute inset-x-0 top-0 z-10 flex h-14 shrink-0 items-center border-b bg-background/95 px-4 backdrop-blur sm:px-6">
+        <header className="relative flex h-14 shrink-0 items-center border-b bg-background px-4 sm:px-6">
           <div className="mx-auto text-center">
             <h1 className="text-sm font-semibold">Zuko copilot</h1>
             <p className="text-xs text-muted-foreground">{organizationName}</p>
@@ -238,7 +228,7 @@ function ChatView({
       )}
 
       {showConversationLayout && (
-        <div className="min-h-0 flex-1 overflow-y-auto pt-14" style={{ paddingBottom: composerHeight + 16 }}>
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-8 sm:px-6">
             <div className="space-y-7">
               {messages.map((message) => (
@@ -303,12 +293,11 @@ function ChatView({
       )}
 
       <div
-        ref={composerRef}
         className={cn(
           'mx-auto w-full px-3 sm:px-4',
           showConversationLayout
-            ? 'absolute inset-x-0 bottom-0 z-10 flex max-w-3xl flex-col bg-gradient-to-t from-background via-background to-transparent pt-6 pb-4'
-            : 'absolute inset-0 flex max-w-xl flex-col items-center justify-center gap-6',
+            ? 'max-w-3xl shrink-0 border-t bg-background pt-4 pb-4'
+            : 'flex max-w-xl flex-1 flex-col items-center justify-center gap-6',
         )}
       >
         {!showConversationLayout && (
