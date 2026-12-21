@@ -30,6 +30,19 @@ describe('the sample report', () => {
     expect(full).not.toContain('md:col-span');
   });
 
+  it('draws the headline numbers the spec binds to metric results', () => {
+    expect(screen.getByText('Leads')).toBeTruthy();
+    expect(screen.getByText('173')).toBeTruthy();
+    // 173 against 248 the month before: down, and leads should grow, so bad news.
+    expect(screen.getByText('30.2%').getAttribute('data-tone')).toBe('bad');
+    // Deals won rose, which is what deals won should do.
+    expect(screen.getByText('17.2%').getAttribute('data-tone')).toBe('good');
+    // Deals lost has no earlier period; meetings booked has no value at all.
+    expect(screen.getByText('No earlier period')).toBeTruthy();
+    expect(screen.getByText('—')).toBeTruthy();
+    expect(screen.getByText('No data')).toBeTruthy();
+  });
+
   it('gives a row the height its spec asks for, and only above the stacking width', () => {
     const row = cardNamed('Leads over time').parentElement;
     expect(row?.className).toContain('md:[&>*]:h-80');

@@ -63,6 +63,28 @@ export const reportCatalog = defineCatalog(schema, {
         'cards are, in pixels; leave it out and the row is as tall as what is in it.',
     },
 
+    Kpis: {
+      props: z.object({}),
+      slots: ['default'],
+      description:
+        'A band of headline numbers. Holds Kpis only, up to six across; they wrap on a narrow ' +
+        'screen. Sits straight in a Section, above the Rows it summarises.',
+    },
+
+    Kpi: {
+      props: z.object({
+        label: z.string(),
+        results: metricResults,
+        format: z.enum(['number', 'percent']),
+        goodWhen: z.enum(['up', 'down']),
+      }),
+      description:
+        'One headline number: bind results to a metric with no breakdown, e.g. ' +
+        '{ "$state": "/results/leads_total" }, and the first row is the number. It shows the ' +
+        'change against that row\'s previous value, coloured by goodWhen — up for numbers that ' +
+        'should grow, down for ones that should fall. A null value reads as a dash.',
+    },
+
     Card: {
       props: z.object({
         title: z.string(),
