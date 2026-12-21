@@ -85,6 +85,47 @@ export const reportCatalog = defineCatalog(schema, {
         'should grow, down for ones that should fall. A null value reads as a dash.',
     },
 
+    TimeSeries: {
+      props: z.object({
+        series: z.array(
+          z.object({
+            name: z.string(),
+            results: metricResults,
+          }),
+        ),
+        type: z.enum(['line', 'bar']),
+      }),
+      description:
+        'One or more measures over time. Each series is a name and the rows it draws, bound ' +
+        'with { "$state": "/results/<id>" }; a measure with nothing for a period is a gap, not ' +
+        'a zero. type is line for the shape of a trend, bar for periods read one against another.',
+    },
+
+    Bars: {
+      props: z.object({
+        results: metricResults,
+        orientation: z.enum(['horizontal', 'vertical']).nullable(),
+      }),
+      description:
+        'A metric broken down by a value (stage, source, owner), as bars. Bind results to ' +
+        '{ "$state": "/results/<id>" }. orientation defaults to horizontal: bars grow to the ' +
+        'right with their labels down the side, which is what named categories want, and what a ' +
+        'narrow card (quarter or third width) needs. Use vertical for short labels in a wide ' +
+        'card, where bars growing upwards read as a shape: there the labels wrap onto two lines.',
+    },
+
+    Leaderboard: {
+      props: z.object({
+        results: metricResults,
+        limit: z.number().int().positive().nullable(),
+      }),
+      description:
+        'A ranking: who is ahead on a metric broken down by a value (owner, source, stage), ' +
+        'biggest first, with each row\'s change against the period before. Bind results to ' +
+        '{ "$state": "/results/<id>" }. limit cuts the list; left out, it shows every row. ' +
+        'Rows with no value sit at the bottom.',
+    },
+
     Card: {
       props: z.object({
         title: z.string(),

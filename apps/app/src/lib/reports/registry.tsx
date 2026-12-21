@@ -5,6 +5,9 @@ import { ReportCard } from '@/components/reports/card';
 import { Dashboard } from '@/components/reports/dashboard';
 import { Kpi } from '@/components/reports/kpi';
 import { Kpis } from '@/components/reports/kpis';
+import { Bars } from '@/components/reports/bars';
+import { Leaderboard } from '@/components/reports/leaderboard';
+import { TimeSeries } from '@/components/reports/time-series';
 import { Row } from '@/components/reports/row';
 import { Section } from '@/components/reports/section';
 import { reportCatalog } from './catalog';
@@ -18,6 +21,12 @@ export const { registry } = defineRegistry(reportCatalog, {
     Kpis: ({ children }) => <Kpis>{children}</Kpis>,
 
     Kpi: ({ props }) => <Kpi {...props} />,
+
+    TimeSeries: ({ props }) => <TimeSeries {...props} />,
+
+    Bars: ({ props }) => <Bars {...props} orientation={props.orientation ?? 'horizontal'} />,
+
+    Leaderboard: ({ props }) => <Leaderboard {...props} />,
 
     Row: ({ props, children }) => <Row height={props.height}>{children}</Row>,
 

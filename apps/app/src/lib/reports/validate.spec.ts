@@ -26,7 +26,7 @@ describe('validateReportSpec', () => {
     // T13. Those are the only complaints, and they go away as those components land.
     const issues = validateReportSpec(salesOverviewSpec);
     expect(issues.map((issue) => issue.message)).toEqual(
-      Array(7).fill('Card shows one of TimeSeries, Bars, Leaderboard, Table, not 0.'),
+      Array(1).fill('Card shows one of TimeSeries, Bars, Leaderboard, Table, not 0.'),
     );
   });
 
