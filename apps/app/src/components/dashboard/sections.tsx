@@ -2,15 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  BarChart3,
-  Briefcase,
-  Radio,
-  Search,
-  Sparkles,
-  UserRound,
-  type LucideIcon,
-} from 'lucide-react';
+import { Briefcase, Radio, Search, Sparkles, UserRound, type LucideIcon } from 'lucide-react';
 import { getObjectIcon } from '@/components/records/object-icons';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -85,14 +77,6 @@ export const sections: Section[] = [
     icon: getObjectIcon('task'),
     href: '/tasks',
     prefix: '/tasks',
-    tabs: [],
-  },
-  {
-    key: 'reports',
-    label: 'Reports',
-    icon: BarChart3,
-    href: '/reports',
-    prefix: '/reports',
     tabs: [],
   },
   {

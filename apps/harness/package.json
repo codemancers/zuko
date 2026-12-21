@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@workflow/world-postgres": "5.5.0",
-    "@zuko/metrics": "workspace:*",
     "ai": "^7.0.181",
     "better-auth": "^1.7.25",
     "eve": "1.4.0",
@@ -45,9 +44,6 @@
         ],
         "outputs": [
           "{projectRoot}/.output"
-        ],
-        "dependsOn": [
-          "^build"
         ]
       },
       "test": {
