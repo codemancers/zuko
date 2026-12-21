@@ -7,6 +7,13 @@ import type { Spec } from '@json-render/core';
 
 /** Metric results by metric id, and records by record set id, exactly as report state holds them. */
 export const salesOverviewState = {
+  // What the filters are set to. T10b is what makes the numbers follow them.
+  filters: {
+    // Named, not fixed: read next quarter, this shows next quarter.
+    period: { preset: 'qtd' },
+    owner: 'all',
+    stage: 'all',
+  },
   records: {
     // The fields a deal actually has: name, stage and expected close (see the standard objects
     // the backend provisions). Nothing here is money: Zuko has no currency to write it in.
@@ -123,6 +130,50 @@ export const salesOverviewSpec: Spec = {
       type: 'Dashboard',
       props: {},
       children: ['pipeline', 'people'],
+      slots: { filters: ['filter-bar'] },
+    },
+    'filter-bar': {
+      type: 'FilterBar',
+      props: {},
+      children: ['period-filter', 'owner-filter', 'stage-filter'],
+    },
+    'period-filter': {
+      type: 'DateRangeFilter',
+      props: { label: 'Period', value: { $bindState: '/filters/period' } },
+      children: [],
+    },
+    'owner-filter': {
+      type: 'SelectFilter',
+      props: {
+        label: 'Owner',
+        placeholder: 'Everyone',
+        value: { $bindState: '/filters/owner' },
+        options: [
+          { value: 'all', label: 'Everyone' },
+          { value: 'priya', label: 'Priya Nair' },
+          { value: 'sam', label: 'Sam Okonkwo' },
+          { value: 'mei', label: 'Mei Tan' },
+          { value: 'diego', label: 'Diego Ramos' },
+        ],
+      },
+      children: [],
+    },
+    'stage-filter': {
+      type: 'SelectFilter',
+      props: {
+        label: 'Stage',
+        placeholder: 'Any stage',
+        value: { $bindState: '/filters/stage' },
+        options: [
+          { value: 'all', label: 'Any stage' },
+          { value: 'qualifying', label: 'Qualifying' },
+          { value: 'discovery', label: 'Discovery' },
+          { value: 'proposal', label: 'Proposal sent' },
+          { value: 'negotiation', label: 'Negotiation' },
+          { value: 'closing', label: 'Closing' },
+        ],
+      },
+      children: [],
     },
 
     pipeline: {

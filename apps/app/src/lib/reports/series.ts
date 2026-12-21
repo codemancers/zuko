@@ -1,3 +1,4 @@
+import { monthName } from '@/lib/date-ranges';
 import type { MetricRow } from '@/components/reports/kpi';
 
 /** One measure on a chart: what to call it, and the metric rows it draws. */
@@ -50,13 +51,17 @@ export function pivot(series: Series[]): ChartRow[] {
 /** The theme's chart colours, in the order series take them. */
 export const chartColor = (index: number) => `var(--chart-${(index % 5) + 1})`;
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/** A `YYYY-MM` label as its year and month, or null if it is not a month at all. */
+/**
+ * A `YYYY-MM` label as its year and month, or null if it is not a month at all. The month is
+ * named by the same formatter the date filter uses, so an axis and a filter never disagree
+ * about whether September is "Sep" or "Sept".
+ */
 function asMonth(label: string): { year: string; month: string } | null {
   const match = /^(\d{4})-(\d{2})$/.exec(label);
-  const month = match && MONTHS[Number(match[2]) - 1];
-  return match && month ? { year: match[1], month } : null;
+  if (!match) return null;
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return null;
+  return { year: match[1], month: monthName(new Date(Number(match[1]), month - 1, 1)) };
 }
 
 /**
