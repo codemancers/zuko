@@ -18,7 +18,8 @@ describe('the sample report', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'People' })).toBeTruthy();
     // The report's title is the page header around this, not part of its content.
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
-    expect(screen.getAllByText('No content yet')).toHaveLength(7);
+    // Only the table card is still empty; its Table is T13.
+    expect(screen.getAllByText('No content yet')).toHaveLength(1);
   });
 
   it('gives each card the width its spec asks for', () => {
@@ -39,8 +40,15 @@ describe('the sample report', () => {
     expect(screen.getByText('17.2%').getAttribute('data-tone')).toBe('good');
     // Deals lost has no earlier period; meetings booked has no value at all.
     expect(screen.getByText('No earlier period')).toBeTruthy();
-    expect(screen.getByText('—')).toBeTruthy();
+    // A dash for the KPI with no value, and another for the unassigned row in the ranking.
+    expect(screen.getAllByText('—')).toHaveLength(2);
     expect(screen.getByText('No data')).toBeTruthy();
+  });
+
+  it('ranks the owners inside their card, biggest first', () => {
+    const card = cardNamed('Leads by owner');
+    const names = [...card.querySelectorAll('li')].map((row) => row.textContent?.split(/\d|—/)[0]);
+    expect(names).toEqual(['Priya Nair', 'Sam Okonkwo', 'Mei Tan', 'Diego Ramos', 'Unassigned']);
   });
 
   it('gives a row the height its spec asks for, and only above the stacking width', () => {

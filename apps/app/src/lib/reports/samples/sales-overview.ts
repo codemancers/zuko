@@ -23,6 +23,39 @@ export const salesOverviewState = {
       { series: 'Leads', label: '2026-11', value: 248, previous: 231 },
       { series: 'Leads', label: '2026-12', value: 173, previous: 248 },
     ],
+    deals_by_month: [
+      { series: 'Deals won', label: '2026-07', value: 24, previous: 21 },
+      { series: 'Deals won', label: '2026-08', value: 31, previous: 24 },
+      { series: 'Deals won', label: '2026-09', value: 27, previous: 31 },
+      { series: 'Deals won', label: '2026-10', value: 38, previous: 27 },
+      { series: 'Deals won', label: '2026-11', value: 29, previous: 38 },
+      { series: 'Deals won', label: '2026-12', value: 34, previous: 29 },
+    ],
+    deals_by_stage: [
+      { series: 'Deals', label: 'Qualifying', value: 48 },
+      { series: 'Deals', label: 'Discovery', value: 36 },
+      { series: 'Deals', label: 'Proposal sent', value: 22 },
+      { series: 'Deals', label: 'Negotiation', value: 14 },
+      { series: 'Deals', label: 'Closing', value: 9 },
+    ],
+    leads_by_source: [
+      { series: 'Leads', label: 'Referral', value: 74, previous: 61 },
+      { series: 'Leads', label: 'Website', value: 52, previous: 58 },
+      { series: 'Leads', label: 'Outbound', value: 31, previous: 44 },
+      { series: 'Leads', label: 'Events', value: 16, previous: 9 },
+    ],
+    deals_won_by_owner: [
+      { series: 'Deals won', label: 'Priya Nair', value: 12, previous: 9 },
+      { series: 'Deals won', label: 'Sam Okonkwo', value: 9, previous: 11 },
+      { series: 'Deals won', label: 'Mei Tan', value: 8, previous: 5 },
+      { series: 'Deals won', label: 'Diego Ramos', value: 5, previous: 4 },
+    ],
+    meetings_by_owner: [
+      { series: 'Meetings', label: 'Priya Nair', value: 31, previous: 28 },
+      { series: 'Meetings', label: 'Sam Okonkwo', value: 24, previous: 30 },
+      { series: 'Meetings', label: 'Mei Tan', value: 22, previous: 17 },
+      { series: 'Meetings', label: 'Diego Ramos', value: 15, previous: 16 },
+    ],
     leads_by_owner: [
       { series: 'Leads', label: 'Priya Nair', value: 86, previous: 74 },
       { series: 'Leads', label: 'Sam Okonkwo', value: 71, previous: 78 },
@@ -117,11 +150,27 @@ export const salesOverviewSpec: Spec = {
     'leads-over-time': {
       type: 'Card',
       props: { title: 'Leads over time', subtitle: 'Last six months', width: 'two-thirds' },
+      children: ['leads-trend'],
+    },
+    'leads-trend': {
+      type: 'TimeSeries',
+      props: {
+        type: 'line',
+        series: [
+          { name: 'Leads', results: { $state: '/results/leads_by_month' } },
+          { name: 'Deals won', results: { $state: '/results/deals_by_month' } },
+        ],
+      },
       children: [],
     },
     'deals-by-stage': {
       type: 'Card',
       props: { title: 'Deals by stage', subtitle: null, width: 'third' },
+      children: ['stage-bars'],
+    },
+    'stage-bars': {
+      type: 'Bars',
+      props: { results: { $state: '/results/deals_by_stage' }, orientation: 'horizontal' },
       children: [],
     },
 
@@ -149,21 +198,41 @@ export const salesOverviewSpec: Spec = {
     'leads-by-owner': {
       type: 'Card',
       props: { title: 'Leads by owner', subtitle: 'Against the month before', width: 'quarter' },
+      children: ['owner-ranking'],
+    },
+    'owner-ranking': {
+      type: 'Leaderboard',
+      props: { results: { $state: '/results/leads_by_owner' }, limit: 5 },
       children: [],
     },
     sources: {
       type: 'Card',
       props: { title: 'Where leads come from', subtitle: null, width: 'quarter' },
+      children: ['source-bars'],
+    },
+    'source-bars': {
+      type: 'Bars',
+      props: { results: { $state: '/results/leads_by_source' }, orientation: 'horizontal' },
       children: [],
     },
     'response-time': {
       type: 'Card',
-      props: { title: 'Time to first reply', subtitle: null, width: 'quarter' },
+      props: { title: 'Meetings by owner', subtitle: null, width: 'quarter' },
+      children: ['meeting-bars'],
+    },
+    'meeting-bars': {
+      type: 'Bars',
+      props: { results: { $state: '/results/meetings_by_owner' }, orientation: 'horizontal' },
       children: [],
     },
     conversion: {
       type: 'Card',
-      props: { title: 'Conversion by owner', subtitle: null, width: 'quarter' },
+      props: { title: 'Deals won by owner', subtitle: null, width: 'quarter' },
+      children: ['won-ranking'],
+    },
+    'won-ranking': {
+      type: 'Leaderboard',
+      props: { results: { $state: '/results/deals_won_by_owner' }, limit: 4 },
       children: [],
     },
   },
