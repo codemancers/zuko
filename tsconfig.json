@@ -32,9 +32,6 @@
     },
     {
       "path": "./apps/docs"
-    },
-    {
-      "path": "./libs/metrics"
     }
   ]
 }

@@ -58,10 +58,5 @@
     "src/**/*.test.jsx",
     "src/**/*.spec.jsx",
     ".next"
-  ],
-  "references": [
-    {
-      "path": "../../libs/metrics"
-    }
   ]
 }

@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 describe('Sidebar', () => {
-  it('shows every section, in order', () => {
+  it('shows only the four sections', () => {
     render(<Sidebar />);
     const main = within(screen.getByRole('navigation', { name: 'Main' }));
     const hrefs = main.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')]);
@@ -38,7 +38,6 @@ describe('Sidebar', () => {
       ['Reach', '/reach/campaign'],
       ['CRM', '/records/contact'],
       ['Tasks', '/tasks'],
-      ['Reports', '/reports'],
       ['Profile', '/account/profile'],
     ]);
     expect(main.queryByText('Soon')).toBeNull();
