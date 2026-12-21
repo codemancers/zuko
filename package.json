@@ -11,6 +11,8 @@
     "@bprogress/next": "^3.2.12",
     "@bprogress/react": "1.2.7",
     "@codemancers/sheets": "^0.4.2",
+    "@json-render/core": "0.24.0",
+    "@json-render/react": "0.24.0",
     "@kosha-ai/admin": "^0.6.0",
     "@kosha-ai/cli": "^0.6.0",
     "@kosha-ai/integration-apollo": "^0.6.0",
