@@ -7,6 +7,7 @@ import { Kpi } from '@/components/reports/kpi';
 import { Kpis } from '@/components/reports/kpis';
 import { Bars } from '@/components/reports/bars';
 import { Leaderboard } from '@/components/reports/leaderboard';
+import { Table } from '@/components/reports/table';
 import { TimeSeries } from '@/components/reports/time-series';
 import { Row } from '@/components/reports/row';
 import { Section } from '@/components/reports/section';
@@ -27,6 +28,8 @@ export const { registry } = defineRegistry(reportCatalog, {
     Bars: ({ props }) => <Bars {...props} orientation={props.orientation ?? 'horizontal'} />,
 
     Leaderboard: ({ props }) => <Leaderboard {...props} />,
+
+    Table: ({ props }) => <Table {...props} />,
 
     Row: ({ props, children }) => <Row height={props.height}>{children}</Row>,
 
