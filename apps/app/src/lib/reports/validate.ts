@@ -6,11 +6,24 @@ import type { Spec } from '@json-render/core';
  * describes its own props and slots, and children are element ids in a flat map, so nothing there
  * can say which types belong in which slot. These are those rules, checked here instead.
  */
+/** How many of a Row's twelve columns each card width takes. A card with no width takes half. */
+const columns: Record<string, number> = {
+  quarter: 3,
+  third: 4,
+  half: 6,
+  'two-thirds': 8,
+  'three-quarters': 9,
+  full: 12,
+};
+
+/** The things a Card is a frame around: one of these is what a card shows. */
+const visuals = ['TimeSeries', 'Bars', 'Leaderboard', 'Table'] as const;
+
 const holds: Record<string, readonly string[]> = {
   Dashboard: ['Section'],
   Section: ['Kpis', 'Row'],
   Row: ['Card'],
-  Card: ['TimeSeries', 'Bars', 'Leaderboard', 'Table'],
+  Card: ['Kpi', ...visuals],
   Kpis: ['Kpi'],
   FilterBar: ['DateRangeFilter', 'SelectFilter'],
 };
@@ -18,10 +31,8 @@ const holds: Record<string, readonly string[]> = {
 /** Named slots, for the content that does not belong in a component's default children. */
 const slots: Record<string, Record<string, readonly string[]>> = {
   Dashboard: { filters: ['FilterBar'] },
+  Card: { controls: ['SelectFilter'] },
 };
-
-/** A component that may hold exactly one child, no more and no fewer. */
-const exactlyOne = new Set(['Card']);
 
 export interface ReportSpecIssue {
   /** The element the rule was broken in. */
@@ -36,8 +47,15 @@ export interface ReportSpecIssue {
  */
 export function validateReportSpec(spec: Spec): ReportSpecIssue[] {
   const issues: ReportSpecIssue[] = [];
-  const elements: Record<string, { type: string; children?: string[]; slots?: Record<string, string[]> }> =
-    spec.elements ?? {};
+  const elements: Record<
+    string,
+    {
+      type: string;
+      props?: Record<string, unknown>;
+      children?: string[];
+      slots?: Record<string, string[]>;
+    }
+  > = spec.elements ?? {};
 
   const typeOf = (key: string) => elements[key]?.type;
 
@@ -72,11 +90,37 @@ export function validateReportSpec(spec: Spec): ReportSpecIssue[] {
           });
         }
       }
-      if (exactlyOne.has(element.type) && children.length !== 1) {
-        issues.push({
-          element: key,
-          message: `${element.type} holds exactly one child, not ${children.length}.`,
-        });
+      // Only worth counting once the row holds cards: a row holding the wrong thing has been
+      // complained about already, and its columns would be noise on top.
+      if (element.type === 'Row' && children.every((child) => typeOf(child) === 'Card')) {
+        const spanned = children.reduce(
+          (total, child) => total + (columns[(elements[child]?.props?.width as string) ?? 'half'] ?? 0),
+          0,
+        );
+        if (children.length > 0 && spanned !== 12) {
+          issues.push({
+            element: key,
+            message: `The cards in this row span ${spanned} of the twelve columns, not all of them.`,
+          });
+        }
+      }
+
+      if (element.type === 'Card') {
+        const types = children.map(typeOf);
+        const shown = types.filter((type) => type && visuals.includes(type as never));
+        if (shown.length !== 1) {
+          issues.push({
+            element: key,
+            message: `Card shows one of ${visuals.join(', ')}, not ${shown.length}.`,
+          });
+        }
+        const summaries = types.filter((type) => type === 'Kpi');
+        if (summaries.length > 1) {
+          issues.push({ element: key, message: `Card takes one Kpi, not ${summaries.length}.` });
+        }
+        if (summaries.length === 1 && types.indexOf('Kpi') !== 0) {
+          issues.push({ element: key, message: 'A Kpi summarises the visual, so it comes first.' });
+        }
       }
     }
 

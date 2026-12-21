@@ -26,15 +26,18 @@ export const salesOverviewState = {
   },
 };
 
+/** What the report is called. It belongs to the report, not to its content. */
+export const salesOverviewHeader = {
+  title: 'Sales overview',
+  description: 'Sample data. Every number here is made up.',
+};
+
 export const salesOverviewSpec: Spec = {
   root: 'dashboard',
   elements: {
     dashboard: {
       type: 'Dashboard',
-      props: {
-        title: 'Sales overview',
-        subtitle: 'Sample data. Every number here is made up.',
-      },
+      props: {},
       children: ['pipeline', 'people'],
     },
 
@@ -45,23 +48,23 @@ export const salesOverviewSpec: Spec = {
     },
     'pipeline-row': {
       type: 'Row',
-      props: {},
+      props: { height: '320' },
       children: ['leads-over-time', 'deals-by-stage'],
     },
     'leads-over-time': {
       type: 'Card',
-      props: { title: 'Leads over time', subtitle: 'Last six months', width: 'half' },
+      props: { title: 'Leads over time', subtitle: 'Last six months', width: 'two-thirds' },
       children: [],
     },
     'deals-by-stage': {
       type: 'Card',
-      props: { title: 'Deals by stage', subtitle: null, width: 'half' },
+      props: { title: 'Deals by stage', subtitle: null, width: 'third' },
       children: [],
     },
 
     'pipeline-detail-row': {
       type: 'Row',
-      props: {},
+      props: { height: '400' },
       children: ['owner-table'],
     },
     'owner-table': {
@@ -77,22 +80,27 @@ export const salesOverviewSpec: Spec = {
     },
     'people-row': {
       type: 'Row',
-      props: {},
-      children: ['leads-by-owner', 'sources', 'conversion'],
+      props: { height: '320' },
+      children: ['leads-by-owner', 'sources', 'conversion', 'response-time'],
     },
     'leads-by-owner': {
       type: 'Card',
-      props: { title: 'Leads by owner', subtitle: 'Against the month before', width: 'third' },
+      props: { title: 'Leads by owner', subtitle: 'Against the month before', width: 'quarter' },
       children: [],
     },
     sources: {
       type: 'Card',
-      props: { title: 'Where leads come from', subtitle: null, width: 'third' },
+      props: { title: 'Where leads come from', subtitle: null, width: 'quarter' },
+      children: [],
+    },
+    'response-time': {
+      type: 'Card',
+      props: { title: 'Time to first reply', subtitle: null, width: 'quarter' },
       children: [],
     },
     conversion: {
       type: 'Card',
-      props: { title: 'Conversion by owner', subtitle: null, width: 'third' },
+      props: { title: 'Conversion by owner', subtitle: null, width: 'quarter' },
       children: [],
     },
   },

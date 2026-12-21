@@ -13,19 +13,26 @@ function cardNamed(title: string): HTMLElement {
 describe('the sample report', () => {
   beforeEach(() => render(<ReportView spec={salesOverviewSpec} state={salesOverviewState} />));
 
-  it('draws the dashboard, its sections and every card', () => {
-    expect(screen.getByRole('heading', { level: 1, name: 'Sales overview' })).toBeTruthy();
+  it('draws the sections and every card, and no report heading of its own', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Pipeline' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'People' })).toBeTruthy();
-    expect(screen.getAllByText('No content yet')).toHaveLength(6);
+    // The report's title is the page header around this, not part of its content.
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.getAllByText('No content yet')).toHaveLength(7);
   });
 
   it('gives each card the width its spec asks for', () => {
-    expect(cardNamed('Leads over time').className).toContain('md:col-span-6');
-    expect(cardNamed('Leads by owner').className).toContain('md:col-span-4');
+    expect(cardNamed('Leads over time').className).toContain('md:col-span-8');
+    expect(cardNamed('Deals by stage').className).toContain('md:col-span-4');
+    expect(cardNamed('Where leads come from').className).toContain('md:col-span-3');
     const full = cardNamed('Owner details').className;
     expect(full).toContain('col-span-12');
     expect(full).not.toContain('md:col-span');
+  });
+
+  it('gives a row the height its spec asks for, and only above the stacking width', () => {
+    const row = cardNamed('Leads over time').parentElement;
+    expect(row?.className).toContain('md:[&>*]:h-80');
   });
 
   it('stacks every card to the full width on a narrow screen', () => {

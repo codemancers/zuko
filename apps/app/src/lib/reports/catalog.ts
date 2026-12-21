@@ -32,14 +32,13 @@ export const metricResults = z.array(metricResult);
 export const reportCatalog = defineCatalog(schema, {
   components: {
     Dashboard: {
-      props: z.object({
-        title: z.string(),
-        subtitle: z.string().nullable(),
-      }),
+      props: z.object({}),
       slots: ['filters', 'default'],
       description:
         'The root of a report. Put one FilterBar in the filters slot (optional) and one or ' +
-        'more Sections in the default slot. Nothing else belongs at the root.',
+        'more Sections in the default slot. Nothing else belongs at the root. A report\'s ' +
+        'title and description belong to the report itself, not to its content, so they are ' +
+        'the page header around this, not props here.',
     },
 
     Section: {
@@ -54,23 +53,31 @@ export const reportCatalog = defineCatalog(schema, {
     },
 
     Row: {
-      props: z.object({}),
+      props: z.object({
+        height: z.enum(['240', '320', '400', '480', '560', '640']).nullable(),
+      }),
       slots: ['default'],
       description:
         'A band of Cards side by side on a twelve-column grid. Holds Cards only; their widths ' +
-        'should add up to twelve, and they stack on a narrow screen.',
+        'should add up to twelve, and they stack on a narrow screen. height fixes how tall the ' +
+        'cards are, in pixels; leave it out and the row is as tall as what is in it.',
     },
 
     Card: {
       props: z.object({
         title: z.string(),
         subtitle: z.string().nullable(),
-        width: z.enum(['third', 'half', 'full']),
+        width: z
+          .enum(['quarter', 'third', 'half', 'two-thirds', 'three-quarters', 'full'])
+          .nullable(),
       }),
-      slots: ['default'],
+      slots: ['controls', 'default'],
       description:
-        'A titled frame around exactly one TimeSeries, Bars, Leaderboard or Table. width is how ' +
-        'much of its Row it takes on a wide screen: third (4 columns), half (6) or full (12).',
+        'A titled frame around one visual: a TimeSeries, Bars, Leaderboard or Table, with an ' +
+        'optional Kpi before it to summarise what the visual shows. width is how much of its ' +
+        'Row it takes on a wide screen — quarter (3 columns), third (4), half (6), two-thirds ' +
+        '(8), three-quarters (9) or full (12) — and defaults to half. The controls slot takes ' +
+        'one SelectFilter, shown in the header, for narrowing what this card shows.',
     },
   },
   actions: {},

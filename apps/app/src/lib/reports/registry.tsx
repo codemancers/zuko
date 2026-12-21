@@ -9,16 +9,16 @@ import { reportCatalog } from './catalog';
 
 export const { registry } = defineRegistry(reportCatalog, {
   components: {
-    Dashboard: ({ props, children, slots }) => (
-      <Dashboard {...props} filters={slots?.filters}>
-        {children}
-      </Dashboard>
-    ),
+    Dashboard: ({ children, slots }) => <Dashboard filters={slots?.filters}>{children}</Dashboard>,
 
     Section: ({ props, children }) => <Section {...props}>{children}</Section>,
 
-    Row: ({ children }) => <Row>{children}</Row>,
+    Row: ({ props, children }) => <Row height={props.height}>{children}</Row>,
 
-    Card: ({ props, children }) => <ReportCard {...props}>{children}</ReportCard>,
+    Card: ({ props, children, slots }) => (
+      <ReportCard {...props} controls={slots?.controls}>
+        {children}
+      </ReportCard>
+    ),
   },
 });
