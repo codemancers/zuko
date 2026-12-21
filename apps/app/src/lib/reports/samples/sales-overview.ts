@@ -5,8 +5,55 @@ import type { Spec } from '@json-render/core';
  * the report components can be built and checked before there is any live data to read.
  */
 
-/** Metric results by metric id, exactly as report state holds them. */
+/** Metric results by metric id, and records by record set id, exactly as report state holds them. */
 export const salesOverviewState = {
+  records: {
+    deals_won: [
+      {
+        name: 'Northwind renewal',
+        owner: 'Priya Nair',
+        stage: 'Closed won',
+        closed: '2026-12-18',
+        amount: 48000,
+      },
+      {
+        name: 'Acme expansion',
+        owner: 'Sam Okonkwo',
+        stage: 'Closed won',
+        closed: '2026-12-11',
+        amount: 31500,
+      },
+      {
+        name: 'Globex pilot',
+        owner: 'Mei Tan',
+        stage: 'Closed won',
+        closed: '2026-12-19',
+        amount: 12000,
+      },
+      {
+        name: 'Initech rollout',
+        owner: 'Diego Ramos',
+        stage: 'Closed won',
+        closed: '2026-11-28',
+        amount: 27400,
+      },
+      {
+        name: 'Umbrella upgrade',
+        owner: 'Priya Nair',
+        stage: 'Closed won',
+        closed: '2026-12-02',
+        amount: 9800,
+      },
+      {
+        name: 'Soylent refresh',
+        owner: 'Mei Tan',
+        stage: 'Closed won',
+        // Nothing came back for this one.
+        closed: null,
+        amount: 15200,
+      },
+    ],
+  },
   results: {
     leads_total: [{ series: 'Leads', label: 'This month', value: 173, previous: 248 }],
     deals_created: [{ series: 'Deals created', label: 'This month', value: 62, previous: 54 }],
@@ -182,19 +229,79 @@ export const salesOverviewSpec: Spec = {
     'owner-table': {
       type: 'Card',
       props: { title: 'Owner details', subtitle: 'Every owner, in full', width: 'full' },
+      children: ['owner-rows'],
+    },
+    'owner-rows': {
+      type: 'Table',
+      props: {
+        pageSize: 5,
+        records: null,
+        columns: [
+          {
+            label: 'Owner',
+            kind: 'person',
+            field: null,
+            values: { $state: '/results/leads_by_owner' },
+          },
+          {
+            label: 'Leads',
+            kind: 'number',
+            field: null,
+            values: { $state: '/results/leads_by_owner' },
+          },
+          {
+            label: 'Meetings',
+            kind: 'number',
+            field: null,
+            values: { $state: '/results/meetings_by_owner' },
+          },
+          {
+            label: 'Deals won',
+            kind: 'number',
+            field: null,
+            values: { $state: '/results/deals_won_by_owner' },
+          },
+        ],
+      },
       children: [],
     },
 
     people: {
       type: 'Section',
       props: { title: 'People', description: null },
-      children: ['people-row'],
+      children: ['people-row', 'records-row'],
     },
     'people-row': {
       type: 'Row',
       props: { height: '320' },
       children: ['leads-by-owner', 'sources', 'conversion', 'response-time'],
     },
+    'records-row': {
+      type: 'Row',
+      props: { height: null },
+      children: ['won-deals'],
+    },
+    'won-deals': {
+      type: 'Card',
+      props: { title: 'Deals won', subtitle: 'Every deal closed this quarter', width: 'full' },
+      children: ['won-deals-table'],
+    },
+    'won-deals-table': {
+      type: 'Table',
+      props: {
+        pageSize: 5,
+        records: { $state: '/records/deals_won' },
+        columns: [
+          { label: 'Deal', kind: 'primary', field: 'name', values: null },
+          { label: 'Owner', kind: 'person', field: 'owner', values: null },
+          { label: 'Stage', kind: 'badge', field: 'stage', values: null },
+          { label: 'Closed', kind: 'date', field: 'closed', values: null },
+          { label: 'Amount', kind: 'number', field: 'amount', values: null },
+        ],
+      },
+      children: [],
+    },
+
     'leads-by-owner': {
       type: 'Card',
       props: { title: 'Leads by owner', subtitle: 'Against the month before', width: 'quarter' },

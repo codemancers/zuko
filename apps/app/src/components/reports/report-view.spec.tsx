@@ -18,8 +18,8 @@ describe('the sample report', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'People' })).toBeTruthy();
     // The report's title is the page header around this, not part of its content.
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
-    // Only the table card is still empty; its Table is T13.
-    expect(screen.getAllByText('No content yet')).toHaveLength(1);
+    // Every card holds its visual now.
+    expect(screen.queryByText('No content yet')).toBeNull();
   });
 
   it('gives each card the width its spec asks for', () => {
@@ -32,7 +32,8 @@ describe('the sample report', () => {
   });
 
   it('draws the headline numbers the spec binds to metric results', () => {
-    expect(screen.getByText('Leads')).toBeTruthy();
+    // "Leads" is a headline number here and a table column further down.
+    expect(screen.getAllByText('Leads').length).toBeGreaterThan(0);
     expect(screen.getByText('173')).toBeTruthy();
     // 173 against 248 the month before: down, and leads should grow, so bad news.
     expect(screen.getByText('30.2%').getAttribute('data-tone')).toBe('bad');
@@ -40,8 +41,9 @@ describe('the sample report', () => {
     expect(screen.getByText('17.2%').getAttribute('data-tone')).toBe('good');
     // Deals lost has no earlier period; meetings booked has no value at all.
     expect(screen.getByText('No earlier period')).toBeTruthy();
-    // A dash for the KPI with no value, and another for the unassigned row in the ranking.
-    expect(screen.getAllByText('—')).toHaveLength(2);
+    // Wherever a metric came back empty — the KPI, the unassigned row in the ranking, the
+    // owners missing from a table column — it reads as a dash rather than a zero.
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('No data')).toBeTruthy();
   });
 

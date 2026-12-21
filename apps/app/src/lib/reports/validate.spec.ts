@@ -21,13 +21,8 @@ const spec = (elements: Record<string, unknown>): Spec =>
   ({ root: 'dashboard', elements }) as unknown as Spec;
 
 describe('validateReportSpec', () => {
-  it('holds the sample report to the rules, which it breaks only by being unfinished', () => {
-    // Every card in the sample is still empty: the charts and tables that fill them are T12 and
-    // T13. Those are the only complaints, and they go away as those components land.
-    const issues = validateReportSpec(salesOverviewSpec);
-    expect(issues.map((issue) => issue.message)).toEqual(
-      Array(1).fill('Card shows one of TimeSeries, Bars, Leaderboard, Table, not 0.'),
-    );
+  it('passes the sample report', () => {
+    expect(validateReportSpec(salesOverviewSpec)).toEqual([]);
   });
 
   it('refuses a Card directly under a Dashboard', () => {

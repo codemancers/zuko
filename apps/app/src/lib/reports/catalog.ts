@@ -29,6 +29,14 @@ export const metricResult = z.object({
 /** Rows as a component receives them, once the renderer has resolved the state path. */
 export const metricResults = z.array(metricResult);
 
+/**
+ * One record as a report reads it: a flat row of fields, held in state under `/records/<id>`.
+ * A metric only ever counts, so this is where a name, a person, a stage or a date comes from.
+ */
+export const recordRow = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
+
+export const recordRows = z.array(recordRow);
+
 export const reportCatalog = defineCatalog(schema, {
   components: {
     Dashboard: {
@@ -112,6 +120,30 @@ export const reportCatalog = defineCatalog(schema, {
         'right with their labels down the side, which is what named categories want, and what a ' +
         'narrow card (quarter or third width) needs. Use vertical for short labels in a wide ' +
         'card, where bars growing upwards read as a shape: there the labels wrap onto two lines.',
+    },
+
+    Table: {
+      props: z.object({
+        columns: z.array(
+          z.object({
+            label: z.string(),
+            kind: z.enum(['text', 'primary', 'number', 'date', 'person', 'badge']),
+            /** For a summary table: the metric whose rows this column draws. */
+            values: metricResults.nullable(),
+            /** For a table of records: the field in each record this column reads. */
+            field: z.string().nullable(),
+          }),
+        ),
+        records: recordRows.nullable(),
+        pageSize: z.number().int().positive().nullable(),
+      }),
+      description:
+        'Rows in full, sortable by any column and read a page at a time (pageSize, ten by ' +
+        'default). A table draws one of two things. Records: bind records to ' +
+        '{ "$state": "/records/<id>" } and give each column the field it reads — this is where ' +
+        'a name, a person, a stage or a date comes from. Or a summary of metrics: leave records ' +
+        'out and bind each column\'s values to { "$state": "/results/<id>" }, where a number ' +
+        'column shows that metric\'s numbers and any other kind shows what it is broken down by.',
     },
 
     Leaderboard: {
