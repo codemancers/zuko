@@ -31,6 +31,13 @@ describe('the sample report', () => {
     expect(full).not.toContain('md:col-span');
   });
 
+  it('keeps the filters it is read through at the top', () => {
+    // A period and two choices, with the period showing the span the report opens on.
+    expect(screen.getByText('Period')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /–/ })).toBeTruthy();
+    expect(screen.getAllByRole('combobox')).toHaveLength(2);
+  });
+
   it('draws the headline numbers the spec binds to metric results', () => {
     // "Leads" is a headline number here and a table column further down.
     expect(screen.getAllByText('Leads').length).toBeGreaterThan(0);

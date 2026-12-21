@@ -49,6 +49,52 @@ export const reportCatalog = defineCatalog(schema, {
         'the page header around this, not props here.',
     },
 
+    FilterBar: {
+      props: z.object({}),
+      description:
+        'The filters a report is read through, kept in view as it is scrolled. Holds ' +
+        'DateRangeFilters and SelectFilters, and sits in the Dashboard\'s filters slot. What a ' +
+        'filter is set to is written into state; nothing reads it back yet.',
+    },
+
+    DateRangeFilter: {
+      props: z.object({
+        label: z.string(),
+        /**
+         * The period being read: a named span that follows time, or `{ min, max }` ISO
+         * timestamps for days someone picked. Bind it with
+         * `{ "$bindState": "/filters/<name>" }` so a choice is written back.
+         */
+        value: z
+          .union([
+            z.object({
+              preset: z.enum(['today', 'yesterday', '7d', '30d', '90d', 'mtd', 'qtd', 'ytd']),
+            }),
+            z.object({ min: z.string(), max: z.string() }),
+          ])
+          .nullable(),
+      }),
+      description:
+        'When a report is read over. Offers today, yesterday, the last 7, 30 or 90 days, and ' +
+        'month, quarter or year to date, or any two days picked on a calendar. Bind value with ' +
+        '{ "$bindState": "/filters/<name>" }. A chosen span is written by name — ' +
+        '{ "preset": "qtd" } — and worked out into days whenever the report is read, so a saved ' +
+        'report keeps following time. Days picked on the calendar are written as they were ' +
+        'picked, { "min", "max" }, and stay there.',
+    },
+
+    SelectFilter: {
+      props: z.object({
+        label: z.string(),
+        options: z.array(z.object({ value: z.string(), label: z.string() })),
+        placeholder: z.string().nullable(),
+        value: z.string().nullable(),
+      }),
+      description:
+        'One choice out of a list — an owner, a stage, a source. Bind value with ' +
+        '{ "$bindState": "/filters/<name>" } and the chosen value is written there.',
+    },
+
     Section: {
       props: z.object({
         title: z.string(),
