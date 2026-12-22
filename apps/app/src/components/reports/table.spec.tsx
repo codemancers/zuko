@@ -156,13 +156,39 @@ describe('Table, the way its columns read', () => {
     expect(screen.getByText(/48,000/).textContent ?? '').toMatch(/₹|INR/);
   });
 
-  it('shows a row that belongs to nobody without initials', () => {
-    const unowned = [{ name: 'Orphan deal', owner: 'Unassigned', closed: null, amount: 100 }];
+  it('shows a dash where a record names nobody', () => {
+    // A record's own field is empty; a metric's row says so with a null key instead.
+    const unowned = [{ name: 'Orphan deal', owner: null, closed: null, amount: 100 }];
     render(<Table columns={fields} records={unowned} pageSize={10} />);
+    const cell = screen.getByText('Orphan deal').closest('tr')?.querySelectorAll('td')[1];
+    expect(cell?.textContent).toBe('—');
+  });
+
+  it('shows a metric row that belongs to nobody as Unassigned, from its key', () => {
+    const metric = (key: string | null, label: string, value: number) => ({
+      series: 'Deals',
+      key,
+      label,
+      value,
+    });
+    const columns: Column[] = [
+      {
+        label: 'Owner',
+        kind: 'person',
+        values: [metric(null, '', 4), metric('7', 'Priya Nair', 9)],
+      },
+      {
+        label: 'Deals',
+        kind: 'number',
+        values: [metric(null, '', 4), metric('7', 'Priya Nair', 9)],
+      },
+    ];
+    render(<Table columns={columns} pageSize={10} />);
     const cell = screen.getByText('Unassigned').closest('td');
-    // No "U" standing in for a person who does not exist.
+    // Said by the data, not guessed from a word, and drawn without initials.
     expect(cell?.textContent).toBe('Unassigned');
     expect(cell?.querySelector('svg')).toBeTruthy();
+    expect(screen.getByText('Priya Nair').closest('td')?.textContent).toContain('PN');
   });
 
   it('writes a date the way the rest of the app does', () => {

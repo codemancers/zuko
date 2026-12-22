@@ -1,9 +1,10 @@
-import { changeTone, formatValue, percentChange } from '@/lib/reports/format';
+import { changeTone, formatValue, movementOf } from '@/lib/reports/format';
 import type { MetricRow } from './kpi';
 
 /**
  * The rows a leaderboard shows: biggest first, cut to `limit`. Rows with no value sit at the
- * bottom — a missing number is not a zero, but it cannot outrank one either.
+ * bottom — a missing number is not a zero, but it cannot outrank one either. Someone who has
+ * stopped is a nought and sorts with the noughts, which a top-N limit drops naturally.
  */
 export function ranked(results: MetricRow[], limit: number | null): MetricRow[] {
   return [...results]
@@ -39,20 +40,27 @@ export function Leaderboard({ results, limit }: LeaderboardProps) {
   return (
     <ol className="flex flex-col gap-3">
       {rows.map((row) => {
-        const change = percentChange(row.value, row.previous);
+        const moved = movementOf(row.value, row.previous, 'number');
         const share = row.value !== null && top > 0 ? (row.value / top) * 100 : 0;
+        // The data layer says whose row this is; a null key means nobody's.
+        const nobody = row.key === null;
         return (
           <li key={row.label} className="flex flex-col gap-1">
             <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="truncate">{row.label}</span>
+              <span className={`truncate ${nobody ? 'text-muted-foreground' : ''}`}>
+                {nobody ? 'Unassigned' : row.label}
+              </span>
               <span className="flex shrink-0 items-baseline gap-2">
                 <span className="font-medium tabular-nums">{formatValue(row.value, 'number')}</span>
-                {change !== null && (
+                {moved !== null && (
                   <span
-                    data-tone={changeTone(change, 'up')}
-                    className={`text-xs tabular-nums ${tones[changeTone(change, 'up')]}`}
+                    data-tone={changeTone(moved.size, 'up')}
+                    className={`text-xs tabular-nums ${tones[changeTone(moved.size, 'up')]}`}
                   >
-                    {`${change > 0 ? '+' : '−'}${formatValue(Math.abs(change), 'percent')}`}
+                    {/* A rise reads with its sign; a share of nothing reads as the difference. */}
+                    {moved.text.startsWith('+') || moved.text.startsWith('−')
+                      ? moved.text
+                      : `${moved.size > 0 ? '+' : '−'}${moved.text}`}
                   </span>
                 )}
               </span>

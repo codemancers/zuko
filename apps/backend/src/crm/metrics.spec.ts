@@ -12,7 +12,17 @@ import { RecordsService } from './records.service';
 import { SchemaService } from './schema.service';
 
 import type { FieldDef } from './field-types';
-import { bucketSql, bucketsSql, instantSql, isDay, isTimeZone, withinSql } from './metrics';
+import {
+  bucketSql,
+  bucketsSql,
+  instantSql,
+  isDay,
+  isTimeZone,
+  withinSql,
+  withPrevious,
+  withPreviousPeriods,
+  type MetricRow,
+} from './metrics';
 
 const field = (over: Partial<FieldDef> & Pick<FieldDef, 'name' | 'type'>): FieldDef => ({
   required: false,
@@ -153,6 +163,91 @@ describe('the periods a span is cut into', () => {
     expect(sql.sql).toContain('generate_series');
     expect(sql.values).toContain('2026-07-01');
     expect(sql.values).toContain('2026-12-31');
+  });
+});
+
+const row = (key: string | null, value: number, label = key ?? ''): MetricRow => ({
+  series: 'Deal',
+  key,
+  label,
+  value,
+});
+
+describe('the same rows, counted again over the days before', () => {
+  it('matches a row to the one before it by key, not by what it is called', () => {
+    // Someone's name can change between one period and the next; their id does not.
+    const now = [{ ...row('7', 12), label: 'Priya Nair' }];
+    const before = [{ ...row('7', 9), label: 'Priya Kumar' }];
+    expect(withPrevious(now, before)).toEqual([
+      { series: 'Deal', key: '7', label: 'Priya Nair', value: 12, previous: 9 },
+    ]);
+  });
+
+  it('counts a key that is new this period as nought before', () => {
+    // The earlier days were counted and held none of it, which is not the same as not counting.
+    expect(withPrevious([row('new', 5)], [row('old', 3)])[0]).toMatchObject({
+      key: 'new',
+      value: 5,
+      previous: 0,
+    });
+  });
+
+  it('keeps a key that has stopped happening, at nought', () => {
+    const merged = withPrevious([row('a', 5)], [row('a', 4), row('gone', 12)]);
+    expect(merged).toEqual([
+      { series: 'Deal', key: 'a', label: 'a', value: 5, previous: 4 },
+      // Priya sold twelve last month and none this month: a report exists to say so.
+      { series: 'Deal', key: 'gone', label: 'gone', value: 0, previous: 12 },
+    ]);
+  });
+
+  it('puts what has stopped happening below what is still happening', () => {
+    const merged = withPrevious([row('a', 1), row('b', 2)], [row('gone', 99)]);
+    expect(merged.map((entry) => entry.key)).toEqual(['a', 'b', 'gone']);
+  });
+
+  it('matches the row that belongs to nobody to the one before it', () => {
+    expect(withPrevious([row(null, 3)], [row(null, 1)])[0]).toMatchObject({
+      key: null,
+      value: 3,
+      previous: 1,
+    });
+  });
+
+  it('has nothing to carry when nothing came before', () => {
+    expect(withPrevious([row('a', 5)], [])).toEqual([
+      { series: 'Deal', key: 'a', label: 'a', value: 5, previous: 0 },
+    ]);
+  });
+});
+
+describe('periods put against the periods before them', () => {
+  const periods = (...values: number[]) => values.map((value, at) => row(`p${at}`, value));
+
+  it('matches them by their place in the span, not by their name', () => {
+    // This month against the month before, not against a month of the same name.
+    const merged = withPreviousPeriods(periods(10, 20, 30), periods(1, 2, 3));
+    expect(merged.map((entry) => [entry.key, entry.value, entry.previous])).toEqual([
+      ['p0', 10, 1],
+      ['p1', 20, 2],
+      ['p2', 30, 3],
+    ]);
+  });
+
+  it('leaves a period with nothing before it with nothing to compare against', () => {
+    const merged = withPreviousPeriods(periods(10, 20, 30), periods(1, 2));
+    expect(merged.map((entry) => entry.previous)).toEqual([1, 2, null]);
+  });
+
+  it('drops a period before that has nothing to compare to', () => {
+    const merged = withPreviousPeriods(periods(10, 20), periods(1, 2, 3, 4));
+    expect(merged).toHaveLength(2);
+    expect(merged.map((entry) => entry.previous)).toEqual([1, 2]);
+  });
+
+  it('keeps the period each row is about', () => {
+    const merged = withPreviousPeriods([row('2026-12', 10)], [row('2026-11', 4)]);
+    expect(merged[0]).toMatchObject({ key: '2026-12', label: '2026-12', previous: 4 });
   });
 });
 
@@ -331,7 +426,7 @@ describe.skipIf(!url)('counting records over a span of days', () => {
       });
       // 5 November 2026 is a Thursday; its week begins on Monday the 2nd.
       expect(weeks.results[0].key).toBe('2026-11-02');
-      expect(weeks.results.map((row) => row.value).reduce((a, b) => a + b)).toBe(2);
+      expect(weeks.results.reduce((total, row) => total + (row.value ?? 0), 0)).toBe(2);
     });
   });
 
@@ -430,6 +525,132 @@ describe.skipIf(!url)('counting records over a span of days', () => {
       expect(
         await refused({ start: '2026-11-01', end: '2026-11-30', group_by: 'stage', bucket: 'month' }),
       ).toContain('bucket:INVALID_FIELD');
+    });
+  });
+
+  describe('against the days before', () => {
+    it('carries what the days before held, for a total', async () => {
+      const compared = await count(as(boss, 'owner'), {
+        start: '2026-12-01',
+        end: '2026-12-31',
+        previous_start: '2026-11-01',
+        previous_end: '2026-11-30',
+      });
+      // One deal in December, four in November.
+      expect(compared.results).toEqual([
+        { series: 'Deal', key: null, label: '', value: 1, previous: 4 },
+      ]);
+    });
+
+    it('carries nought when the days before were counted and held none', async () => {
+      const compared = await count(as(boss, 'owner'), {
+        start: '2026-11-01',
+        end: '2026-11-30',
+        previous_start: '2026-10-01',
+        previous_end: '2026-10-31',
+      });
+      expect(compared.results[0]).toMatchObject({ value: 4, previous: 0 });
+    });
+
+    it('claims no previous at all when no days before were asked for', async () => {
+      const alone = await count(as(boss, 'owner'), { start: '2026-11-01', end: '2026-11-30' });
+      expect(alone.results[0].previous).toBeUndefined();
+    });
+
+    it('keeps an owner who has stopped, at nought', async () => {
+      // Rey owned two deals in November and none in December.
+      const owners = await count(as(boss, 'owner'), {
+        start: '2026-12-01',
+        end: '2026-12-31',
+        previous_start: '2026-11-01',
+        previous_end: '2026-11-30',
+        group_by: 'owner_id',
+      });
+      const rows = owners.results.map((entry) => [entry.key, entry.value, entry.previous]);
+      expect(rows).toContainEqual([String(rep), 0, 2]);
+      expect(rows).toContainEqual([String(boss), 1, 1]);
+    });
+
+    it('puts periods against the periods before them, by their place in the span', async () => {
+      const months = await count(as(boss, 'owner'), {
+        start: '2026-11-01',
+        end: '2026-12-31',
+        previous_start: '2026-09-01',
+        previous_end: '2026-10-31',
+        bucket: 'month',
+      });
+      // November and December, against September and October.
+      expect(months.results.map((entry) => [entry.key, entry.value, entry.previous])).toEqual([
+        ['2026-11', 4, 1],
+        ['2026-12', 1, 0],
+      ]);
+    });
+
+    it('leaves a period with nothing before it with nothing to compare against', async () => {
+      const months = await count(as(boss, 'owner'), {
+        start: '2026-10-01',
+        end: '2026-12-31',
+        previous_start: '2026-09-01',
+        previous_end: '2026-09-30',
+        bucket: 'month',
+      });
+      expect(months.results.map((entry) => entry.previous)).toEqual([1, null, null]);
+    });
+  });
+
+  describe('narrowed to one segment', () => {
+    it('counts only what one owner owns', async () => {
+      const theirs = await count(as(boss, 'owner'), {
+        start: '2026-11-01',
+        end: '2026-11-30',
+        segment: { field: 'owner', value: String(rep) },
+      });
+      expect(theirs.results[0].value).toBe(2);
+    });
+
+    it('narrows a grouped count too', async () => {
+      const stages = await count(as(boss, 'owner'), {
+        start: '2026-11-01',
+        end: '2026-11-30',
+        group_by: 'stage',
+        segment: { field: 'owner', value: String(rep) },
+      });
+      expect(stages.results).toEqual([
+        { series: 'Deal', key: 'qualifying', label: 'qualifying', value: 2 },
+      ]);
+    });
+
+    it('narrows the days before by the same segment', async () => {
+      const compared = await count(as(boss, 'owner'), {
+        start: '2026-12-01',
+        end: '2026-12-31',
+        previous_start: '2026-11-01',
+        previous_end: '2026-11-30',
+        segment: { field: 'owner', value: String(rep) },
+      });
+      expect(compared.results[0]).toMatchObject({ value: 0, previous: 2 });
+    });
+
+    it('says so when the records it counts are not held under that segment', async () => {
+      // A deal has no source field: only prospects and leads do.
+      const refused = async (field: string) => {
+        try {
+          await count(as(boss, 'owner'), {
+            start: '2026-11-01',
+            end: '2026-11-30',
+            segment: { field, value: 'anything' },
+          });
+        } catch (error) {
+          return (error as CrmError).errors[0];
+        }
+        return undefined;
+      };
+      const bySource = await refused('source');
+      expect(bySource?.field).toBe('segment');
+      expect(bySource?.message).toContain('not counted under a source');
+
+      const byCampaign = await refused('campaign');
+      expect(byCampaign?.message).toContain('not counted under a campaign');
     });
   });
 

@@ -63,3 +63,43 @@ describe('Leaderboard', () => {
     expect(screen.getByText('No data')).toBeTruthy();
   });
 });
+
+describe('Leaderboard, against the period before', () => {
+  const moved = (label: string, value: number, previous: number, key = label) => ({
+    series: 'Deals won',
+    key,
+    label,
+    value,
+    previous,
+  });
+
+  it('shows the plain change when the period before counted nothing', () => {
+    // 0 to 5 has no percentage it could be, but it is still a rise of five.
+    render(<Leaderboard results={[moved('Diego', 5, 0)]} limit={5} />);
+    expect(screen.getByText('+5').getAttribute('data-tone')).toBe('good');
+    expect(screen.getByText('+5').textContent).not.toContain('%');
+  });
+
+  it('still shows a percentage where there is one', () => {
+    render(<Leaderboard results={[moved('Priya', 12, 9)]} limit={5} />);
+    expect(screen.getByText('+33.3%').getAttribute('data-tone')).toBe('good');
+  });
+
+  it('shows a row that belongs to nobody as Unassigned, from its key', () => {
+    render(
+      <Leaderboard
+        results={[{ series: 'Leads', key: null, label: '', value: 12, previous: 9 }]}
+        limit={5}
+      />,
+    );
+    expect(screen.getByText('Unassigned')).toBeTruthy();
+  });
+
+  it('keeps someone who has stopped, at nought, below the rest', () => {
+    const rows = [moved('Priya', 12, 9), { ...moved('Sam', 0, 11) }];
+    render(<Leaderboard results={rows} limit={5} />);
+    const names = [...document.querySelectorAll('li')].map((row) => row.textContent);
+    expect(names[1]).toContain('Sam');
+    expect(names[1]).toContain('−100%');
+  });
+});

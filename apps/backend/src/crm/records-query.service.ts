@@ -14,7 +14,10 @@ import {
   isDay,
   isTimeZone,
   withinSql,
+  withPrevious,
+  withPreviousPeriods,
   type Bucket,
+  type MetricRow,
 } from './metrics';
 import {
   OPERATORS,
@@ -106,6 +109,12 @@ const MEMBER_FACETS = ['assignee', 'owner_id', 'created_by', 'updated_by'];
 /** How many groups a metric answers with before it says there were more. */
 const MAX_GROUPS = 1000;
 
+/** What a metric answers with: its rows, and whether there were more than it would return. */
+export interface Counted {
+  results: MetricRow[];
+  truncated: boolean;
+}
+
 /**
  * What a metric is asked for. The days have already been worked out by whoever is reading the
  * report, in their own timezone, so this is told days and a timezone and never a preset. The days
@@ -124,7 +133,54 @@ const metricBody = filterBody.extend({
   bucket: z.enum(['day', 'week', 'month']).optional(),
   /** What the measure is called in the rows that come back. */
   series: z.string().min(1).optional(),
+  /** Narrow every count to one owner, campaign or source. */
+  segment: z
+    .object({ field: z.enum(['owner', 'campaign', 'source']), value: z.string().min(1) })
+    .optional(),
 });
+
+/** Which records a report is narrowed to: one owner, one campaign, or one source. */
+const SEGMENTS = {
+  owner: { path: 'owner_id', what: 'an owner' },
+  campaign: { path: 'campaigns', what: 'a campaign' },
+  source: { path: 'source', what: 'a source' },
+} as const;
+
+type SegmentField = keyof typeof SEGMENTS;
+
+/**
+ * The filter a segment becomes. An owner is a column every object has; a campaign is a link, and
+ * a source a field, which only some objects hold. An object without the one asked for says so,
+ * rather than answering with numbers that were never narrowed.
+ */
+function segmentGroups(
+  object: ObjectWithFields,
+  segment: { field: SegmentField; value: string } | undefined,
+): FilterGroup[] {
+  if (!segment) return [];
+  const { path, what } = SEGMENTS[segment.field];
+  const held = path === 'owner_id' || object.fields.some((field) => field.name === path);
+  if (!held) {
+    throw validationFailed([
+      {
+        field: 'segment',
+        code: 'INVALID_FIELD',
+        message: `A ${object.label.toLowerCase()} is not counted under ${what}, so these numbers cannot be narrowed to one`,
+      },
+    ]);
+  }
+  // A link holds records, so it is asked whether it holds this one; a column or field is matched.
+  return [
+    {
+      logical_operator: 'AND',
+      filters: [
+        path === 'campaigns'
+          ? { field_path: path, operator: 'IN' as const, values: [segment.value] }
+          : { field_path: path, operator: 'EQUALS' as const, value: segment.value },
+      ],
+    },
+  ];
+}
 
 /** The days and timezone a metric is counted over, once they are known to be real. */
 function readSpan(input: z.infer<typeof metricBody>) {
@@ -436,42 +492,66 @@ export class RecordsQueryService {
       const instant = instantSql(input.date_field, object.fields);
       if ('code' in instant) throw validationFailed([instant]);
 
-      const groups = input.filter_groups as FilterGroup[];
+      // A segment is one more filter, not a second way of filtering: owners, campaigns and
+      // sources are already a column, a link and a field, and the list query knows all three.
+      const groups = [...(input.filter_groups as FilterGroup[]), ...segmentGroups(object, input.segment)];
       const scopes = await resolveScopes(tx, ctx, object.id, 'read');
       const targets = await this.linkTargets(tx, ctx, object, groups);
-      const counted = Prisma.sql`r."organization_id" = ${ctx.organizationId}
+      /** The records counted over a span of days: everything but which days. */
+      const counted = (start: string, end: string) => Prisma.sql`r."organization_id" = ${ctx.organizationId}
         AND r."object_type_id" = ${object.id} AND r."deleted_at" IS NULL
         AND ${visibilitySql(ctx, scopes, 'read')}
         AND ${filterSql(groups, object.fields, targets)}
         AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}
         AND ${ownedSql(input.owned_by === 'me' ? ctx.userId : input.owned_by)}
-        AND ${withinSql(instant, input.start, input.end, input.timezone)}`;
+        AND ${withinSql(instant, start, end, input.timezone)}`;
 
       const series = input.series ?? object.label;
-      if (input.bucket) return this.countByBucket(tx, input, instant, counted, series);
-      if (input.group_by) return this.countByField(tx, ctx, object, input.group_by, counted, series);
+      const over = (start: string, end: string) => {
+        if (input.bucket) return this.countByBucket(tx, input, instant, counted(start, end), series, start, end);
+        if (input.group_by) return this.countByField(tx, ctx, object, input.group_by, counted(start, end), series);
+        return this.countAll(tx, counted(start, end), series);
+      };
 
-      const [{ total }] = await tx.$queryRaw<{ total: bigint }[]>(
-        Prisma.sql`SELECT count(*) AS total FROM object_record r WHERE ${counted}`,
-      );
+      const now = await over(input.start, input.end);
+      // Without days to compare against, no row claims a previous: not counting is not nought.
+      if (!input.previous_start || !input.previous_end) return now;
+
+      const before = await over(input.previous_start, input.previous_end);
       return {
-        results: [{ series, key: null, label: '', value: Number(total) }],
-        truncated: false,
+        results: input.bucket
+          ? withPreviousPeriods(now.results, before.results)
+          : withPrevious(now.results, before.results),
+        truncated: now.truncated || before.truncated,
       };
     });
+  }
+
+  /** How many records there are over the span, with nothing to break them down by. */
+  private async countAll(
+    tx: TenantTransaction,
+    counted: Prisma.Sql,
+    series: string,
+  ): Promise<Counted> {
+    const [{ total }] = await tx.$queryRaw<{ total: bigint }[]>(
+      Prisma.sql`SELECT count(*) AS total FROM object_record r WHERE ${counted}`,
+    );
+    return { results: [{ series, key: null, label: '', value: Number(total) }], truncated: false };
   }
 
   /** A count per period, every period in the span, so a quiet week is a nought and not a gap. */
   private async countByBucket(
     tx: TenantTransaction,
-    input: { bucket?: Bucket; start: string; end: string; timezone: string },
+    input: { bucket?: Bucket; timezone: string },
     instant: Prisma.Sql,
     counted: Prisma.Sql,
     series: string,
-  ) {
+    start: string,
+    end: string,
+  ): Promise<Counted> {
     const bucket = input.bucket as Bucket;
     const periods = await tx.$queryRaw<{ key: string; count: bigint }[]>(Prisma.sql`
-      WITH every_period AS (${bucketsSql(bucket, input.start, input.end, input.timezone)}),
+      WITH every_period AS (${bucketsSql(bucket, start, end, input.timezone)}),
       counted AS (
         SELECT ${bucketSql(instant, bucket, input.timezone)} AS key, count(*) AS count
         FROM object_record r WHERE ${counted} GROUP BY 1)
@@ -501,7 +581,7 @@ export class RecordsQueryService {
     path: string,
     counted: Prisma.Sql,
     series: string,
-  ) {
+  ): Promise<Counted> {
     if (MEMBER_FACETS.includes(path)) {
       const counts = await tx.$queryRaw<{ id: bigint | null; count: bigint }[]>(
         path === 'assignee'

@@ -98,23 +98,25 @@ export const salesOverviewState = {
       { series: 'Leads', label: 'Events', value: 16, previous: 9 },
     ],
     deals_won_by_owner: [
-      { series: 'Deals won', label: 'Priya Nair', value: 12, previous: 9 },
-      { series: 'Deals won', label: 'Sam Okonkwo', value: 9, previous: 11 },
-      { series: 'Deals won', label: 'Mei Tan', value: 8, previous: 5 },
-      { series: 'Deals won', label: 'Diego Ramos', value: 5, previous: 4 },
+      { series: 'Deals won', key: '1', label: 'Priya Nair', value: 12, previous: 9 },
+      { series: 'Deals won', key: '2', label: 'Sam Okonkwo', value: 9, previous: 11 },
+      { series: 'Deals won', key: '3', label: 'Mei Tan', value: 8, previous: 5 },
+      // Nothing last quarter, five this one: a rise with no percentage it could be.
+      { series: 'Deals won', key: '4', label: 'Diego Ramos', value: 5, previous: 0 },
     ],
     meetings_by_owner: [
-      { series: 'Meetings', label: 'Priya Nair', value: 31, previous: 28 },
-      { series: 'Meetings', label: 'Sam Okonkwo', value: 24, previous: 30 },
-      { series: 'Meetings', label: 'Mei Tan', value: 22, previous: 17 },
-      { series: 'Meetings', label: 'Diego Ramos', value: 15, previous: 16 },
+      { series: 'Meetings', key: '1', label: 'Priya Nair', value: 31, previous: 28 },
+      { series: 'Meetings', key: '2', label: 'Sam Okonkwo', value: 24, previous: 30 },
+      { series: 'Meetings', key: '3', label: 'Mei Tan', value: 22, previous: 17 },
+      { series: 'Meetings', key: '4', label: 'Diego Ramos', value: 15, previous: 16 },
     ],
+    // Rows come keyed by whoever they belong to; a null key is the data saying "nobody".
     leads_by_owner: [
-      { series: 'Leads', label: 'Priya Nair', value: 86, previous: 74 },
-      { series: 'Leads', label: 'Sam Okonkwo', value: 71, previous: 78 },
-      { series: 'Leads', label: 'Mei Tan', value: 64, previous: 52 },
-      { series: 'Leads', label: 'Diego Ramos', value: 48, previous: 51 },
-      { series: 'Leads', label: 'Unassigned', value: null },
+      { series: 'Leads', key: '1', label: 'Priya Nair', value: 86, previous: 74 },
+      { series: 'Leads', key: '2', label: 'Sam Okonkwo', value: 71, previous: 78 },
+      { series: 'Leads', key: '3', label: 'Mei Tan', value: 64, previous: 52 },
+      { series: 'Leads', key: '4', label: 'Diego Ramos', value: 48, previous: 51 },
+      { series: 'Leads', key: null, label: '', value: 12, previous: 9 },
     ],
   },
 };

@@ -36,6 +36,38 @@ export function formatPoints(change: number): string {
   return `${points} pts`;
 }
 
+/** How a number moved since the period before, and how that reads. */
+export interface Movement {
+  /** Signed size, for telling good news from bad. */
+  size: number;
+  /** How it is written: a percentage, points, or the difference itself. */
+  text: string;
+}
+
+/**
+ * How a number moved. A percentage moves in points; anything else moves by a share of what it
+ * was. Nothing grows by a share of nothing, so against a previous of nought the difference
+ * itself is shown, carrying its sign. Null when there was no earlier number to compare with —
+ * which is not the same as an earlier number of nought.
+ */
+export function movementOf(
+  value: number | null,
+  previous: number | null | undefined,
+  format: ValueFormat,
+): Movement | null {
+  if (value === null || previous === null || previous === undefined) return null;
+  if (format === 'percent') {
+    const points = pointChange(value, previous);
+    return points === null ? null : { size: points, text: formatPoints(points) };
+  }
+  const relative = percentChange(value, previous);
+  if (relative !== null) {
+    return { size: relative, text: formatValue(Math.abs(relative), 'percent') };
+  }
+  const plain = value - previous;
+  return { size: plain, text: `${plain > 0 ? '+' : '−'}${formatValue(Math.abs(plain), 'number')}` };
+}
+
 /** Whether a change is good or bad news, given which direction the metric wants to go. */
 export function changeTone(change: number | null, goodWhen: 'up' | 'down'): 'good' | 'bad' | 'flat' {
   if (change === null || change === 0) return 'flat';
