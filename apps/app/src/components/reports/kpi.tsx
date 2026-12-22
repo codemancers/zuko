@@ -1,17 +1,16 @@
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
-import {
-  changeTone,
-  formatPoints,
-  formatValue,
-  percentChange,
-  pointChange,
-  type ValueFormat,
-} from '@/lib/reports/format';
+import { changeTone, formatValue, movementOf, type ValueFormat } from '@/lib/reports/format';
 
 /** One row of a metric's results, as a component receives it. */
 export interface MetricRow {
   series: string;
+  /**
+   * What the row is grouped under, as the data layer sends it: a user's id, a bucket's day, a
+   * field's value. Null means the row belongs to nobody, which is what "Unassigned" is drawn
+   * from — no guessing from what the label says.
+   */
+  key?: string | null;
   label: string;
   value: number | null;
   previous?: number | null;
@@ -37,17 +36,9 @@ const tones = {
 export function Kpi({ label, results, format, goodWhen }: KpiProps) {
   const row = results[0];
   const value = row?.value ?? null;
-  const previous = row?.previous;
-  const compared = previous !== null && previous !== undefined;
-  // Percentages move in points — 24.1% to 26.3% is 2.2 points, not a 9.1% rise. Counts move by
-  // how much of themselves they gained or lost.
-  const change = format === 'percent' ? pointChange(value, previous) : percentChange(value, previous);
-  // Nothing grows by a share of nothing: against a previous of nought there is a change to show
-  // but no percentage to show it as, so the difference itself is shown.
-  const plain = change === null && compared && value !== null ? value - previous : null;
-  const moved = change ?? plain;
-  const tone = changeTone(moved, goodWhen);
-  const Arrow = moved !== null && moved > 0 ? ArrowUp : ArrowDown;
+  const moved = movementOf(value, row?.previous, format);
+  const tone = changeTone(moved?.size ?? null, goodWhen);
+  const Arrow = moved !== null && moved.size > 0 ? ArrowUp : ArrowDown;
 
   return (
     <Card size="sm">
@@ -68,12 +59,7 @@ export function Kpi({ label, results, format, goodWhen }: KpiProps) {
             className={`flex items-center gap-1 text-xs font-medium ${tones[tone]}`}
           >
             <Arrow className="size-3" aria-hidden />
-            {change === null
-              ? // A plain difference carries its sign, so it is not read as a percentage without one.
-                `${moved > 0 ? '+' : '−'}${formatValue(Math.abs(moved), 'number')}`
-              : format === 'percent'
-                ? formatPoints(change)
-                : formatValue(Math.abs(change), 'percent')}
+            {moved.text}
             <span className="font-normal text-muted-foreground">vs the period before</span>
           </span>
         )}

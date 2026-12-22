@@ -30,8 +30,12 @@ export interface Column {
   field?: string | null;
 }
 
-/** One cell: the number a column counted, or the value it is broken down by. */
-export type Cell = { text: string; value: number | null };
+/**
+ * One cell: the number a column counted, or the value it is broken down by. `nobody` is set
+ * when the data layer said this row belongs to nobody, so a person column can show that without
+ * reading anything into what the label says.
+ */
+export type Cell = { text: string; value: number | null; nobody?: boolean };
 
 /** A table row: one cell per column, in the columns' order. */
 export type TableRow = Cell[];
@@ -46,6 +50,8 @@ function cellOf(column: Column, row: MetricRow | undefined): Cell {
   if (column.kind === 'number') {
     return { text: formatNumber(row.value, column), value: row.value };
   }
+  // A null key is the data layer saying this row belongs to nobody.
+  if (row.key === null) return { text: 'Unassigned', value: row.value, nobody: true };
   return { text: row.label, value: row.value };
 }
 
@@ -65,19 +71,6 @@ export function formatNumber(value: number | null, column: Column): string {
     }).format(value);
   }
   return new Intl.NumberFormat().format(value);
-}
-
-/**
- * The words a breakdown uses for the rows that belong to nobody. They are not people, so they
- * get no initials: "U" reads as someone called U.
- * ponytail: a list of words, because nothing in the row says whether it names a person; if the
- * data layer ever marks these rows, read that instead.
- */
-const NOBODY = new Set(['unassigned', 'unknown', 'none', 'no owner', 'nobody', '']);
-
-/** Whether a person column's cell names somebody at all. */
-export function isSomebody(name: string): boolean {
-  return !NOBODY.has(name.trim().toLowerCase());
 }
 
 /** Initials for someone with no picture: the first letter of their first and last names. */

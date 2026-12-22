@@ -112,3 +112,42 @@ export function bucketsSql(bucket: Bucket, start: Day, end: Day, timeZone: strin
       ('1 ' || ${bucket})::interval
     ) AS step`;
 }
+
+/** One row of a metric's results, as the API answers with them. */
+export interface MetricRow {
+  series: string;
+  key: string | null;
+  label: string;
+  value: number | null;
+  previous?: number | null;
+}
+
+/**
+ * The same rows, counted again over the days before, put side by side.
+ *
+ * Rows are matched by key, never by label, because a name can change between one period and the
+ * next. A key counted now but not before has a previous of nought: the earlier days were counted
+ * and held none of it. A key counted before but not now is kept, at nought, so a report can say
+ * that someone who sold twelve last month has sold nothing this month.
+ */
+export function withPrevious(now: MetricRow[], before: MetricRow[]): MetricRow[] {
+  const earlier = new Map(before.map((row) => [row.key, row]));
+  const carried = now.map((row) => ({ ...row, previous: earlier.get(row.key)?.value ?? 0 }));
+  const gone = before
+    .filter((row) => !now.some((current) => current.key === row.key))
+    .map((row) => ({ ...row, value: 0, previous: row.value }));
+  // What has stopped happening sorts below what is still happening, as nought does.
+  return [...carried, ...gone];
+}
+
+/**
+ * Periods put side by side by their place in the span rather than by their name: this month
+ * against the month before, not against a month of the same name. The row keeps the period it is
+ * about. Spans of days do not always cut into the same number of periods — a month to date in
+ * March against one in February, a span of weeks that begins mid-week — so a period with no
+ * period before it has nothing to compare against, and a period before with nothing to compare
+ * to is dropped.
+ */
+export function withPreviousPeriods(now: MetricRow[], before: MetricRow[]): MetricRow[] {
+  return now.map((row, at) => ({ ...row, previous: before[at]?.value ?? null }));
+}

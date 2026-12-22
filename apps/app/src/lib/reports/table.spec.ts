@@ -2,7 +2,6 @@ import {
   firstDirection,
   formatNumber,
   initials,
-  isSomebody,
   page,
   pageCount,
   recordTableRows,
@@ -12,7 +11,12 @@ import {
   type Column,
 } from './table';
 
-const owner = (label: string, value: number | null) => ({ series: 'Leads', label, value });
+const owner = (label: string, value: number | null, key: string | null = label) => ({
+  series: 'Leads',
+  key,
+  label,
+  value,
+});
 
 const columns: Column[] = [
   {
@@ -31,6 +35,19 @@ const columns: Column[] = [
     values: [owner('Priya', 31), owner('Mei', 22)],
   },
 ];
+
+describe('a row that belongs to nobody', () => {
+  const columns: Column[] = [
+    { label: 'Owner', kind: 'person', values: [owner('', 12, null), owner('Priya', 9)] },
+    { label: 'Leads', kind: 'number', values: [owner('', 12, null), owner('Priya', 9)] },
+  ];
+
+  it('reads as Unassigned, because the data said so and not because of its name', () => {
+    const [nobody, somebody] = tableRows(columns);
+    expect(nobody[0]).toEqual({ text: 'Unassigned', value: 12, nobody: true });
+    expect(somebody[0]).toEqual({ text: 'Priya', value: 9 });
+  });
+});
 
 describe('tableRows', () => {
   it('is a row per label with a cell per column', () => {
@@ -178,19 +195,6 @@ describe('firstDirection', () => {
   it('opens a name at A', () => {
     for (const kind of ['text', 'primary', 'person', 'badge', 'date'] as const) {
       expect(firstDirection(kind)).toBe('asc');
-    }
-  });
-});
-
-describe('isSomebody', () => {
-  it('knows a person when it sees one', () => {
-    expect(isSomebody('Priya Nair')).toBe(true);
-    expect(isSomebody('Mei')).toBe(true);
-  });
-
-  it('knows the words a breakdown uses for the rows that belong to nobody', () => {
-    for (const nobody of ['Unassigned', 'unassigned', 'Unknown', 'None', 'No owner', '  ']) {
-      expect(isSomebody(nobody)).toBe(false);
     }
   });
 });

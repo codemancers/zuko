@@ -16,7 +16,6 @@ import {
 import {
   firstDirection,
   initials,
-  isSomebody,
   page,
   pageCount,
   recordTableRows,
@@ -47,7 +46,7 @@ function CellText({ cell, kind }: { cell: Cell; kind: Column['kind'] }) {
   if (kind === 'badge') return <Badge variant="secondary">{cell.text}</Badge>;
   if (kind === 'primary') return <span className="font-medium">{cell.text}</span>;
   if (kind === 'person') {
-    const somebody = isSomebody(cell.text);
+    const somebody = !cell.nobody;
     return (
       <span className="flex items-center gap-2">
         <Avatar className="size-6">
