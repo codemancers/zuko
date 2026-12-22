@@ -64,3 +64,45 @@ describe('Kpi', () => {
     expect(screen.getByText('No data')).toBeTruthy();
   });
 });
+
+describe('Kpi, against a period that counted nothing', () => {
+  const toneOf = (container: HTMLElement) =>
+    container.querySelector('[data-tone]')?.getAttribute('data-tone');
+
+  it('shows the plain change when the period before was nought', () => {
+    // Nothing grows by a share of nothing: 0 → 34 has no percentage, but it is still a rise of 34.
+    const { container } = render(
+      <Kpi label="Deals won" results={row(34, 0)} format="number" goodWhen="up" />,
+    );
+    // The difference carries its sign, so nobody reads a bare 34 as a percentage.
+    expect(screen.getByText('+34')).toBeTruthy();
+    expect(container.textContent).not.toContain('%');
+    expect(toneOf(container)).toBe('good');
+    expect(screen.queryByText('No earlier period')).toBeNull();
+  });
+
+  it('reads a fall to nothing as bad news for a number that should grow', () => {
+    const { container } = render(
+      <Kpi label="Leads" results={row(0, 12)} format="number" goodWhen="up" />,
+    );
+    // There is a percentage here: 12 → 0 is a fall of 100%.
+    expect(screen.getByText('100%')).toBeTruthy();
+    expect(toneOf(container)).toBe('bad');
+  });
+
+  it('tells nought apart from nothing at all', () => {
+    const counted = render(<Kpi label="A" results={row(5, 0)} format="number" goodWhen="up" />);
+    expect(counted.container.textContent).toContain('vs the period before');
+    counted.unmount();
+
+    const notCounted = render(<Kpi label="A" results={row(5)} format="number" goodWhen="up" />);
+    expect(notCounted.container.textContent).toContain('No earlier period');
+  });
+
+  it('stays flat when nothing became nothing', () => {
+    const { container } = render(
+      <Kpi label="Leads" results={row(0, 0)} format="number" goodWhen="up" />,
+    );
+    expect(toneOf(container)).toBe('flat');
+  });
+});

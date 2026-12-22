@@ -7,8 +7,8 @@ describe('what the backend is asked for', () => {
     expect(rangeRequest({ preset: 'mtd' }, { now: NOW, timeZone: 'Asia/Kolkata' })).toEqual({
       start: '2026-12-01',
       end: '2026-12-22',
-      previousStart: '2026-11-09',
-      previousEnd: '2026-11-30',
+      previous_start: '2026-11-09',
+      previous_end: '2026-11-30',
       timezone: 'Asia/Kolkata',
     });
   });
@@ -25,13 +25,13 @@ describe('what the backend is asked for', () => {
 
   it('sends both ends of the previous window or neither of them', () => {
     const asked = rangeRequest({ preset: '7d' }, { now: NOW, timeZone: 'UTC' });
-    expect(asked.previousStart).toBe('2026-12-09');
-    expect(asked.previousEnd).toBe('2026-12-15');
+    expect(asked.previous_start).toBe('2026-12-09');
+    expect(asked.previous_end).toBe('2026-12-15');
 
     const alone = rangeRequest({ preset: '7d' }, { now: NOW, timeZone: 'UTC', compare: false });
     expect(alone).toEqual({ start: '2026-12-16', end: '2026-12-22', timezone: 'UTC' });
-    expect('previousStart' in alone).toBe(false);
-    expect('previousEnd' in alone).toBe(false);
+    expect('previous_start' in alone).toBe(false);
+    expect('previous_end' in alone).toBe(false);
   });
 
   it('falls back to the reader’s own timezone', () => {

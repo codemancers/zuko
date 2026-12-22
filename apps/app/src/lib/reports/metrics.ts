@@ -15,8 +15,8 @@ export interface MetricRangeRequest {
   start: Day;
   end: Day;
   /** The days to compare against. Sent together or not at all; without them, rows have no previous. */
-  previousStart?: Day;
-  previousEnd?: Day;
+  previous_start?: Day;
+  previous_end?: Day;
   /** The IANA timezone the days are days in, e.g. Asia/Kolkata. */
   timezone: string;
 }
@@ -36,11 +36,17 @@ export function rangeRequest(
 ): MetricRangeRequest {
   const timezone = at.timeZone ?? readerTimezone();
   const { start, end, previousStart, previousEnd } = resolveRange(period, { ...at, timeZone: timezone });
-  return compare ? { start, end, previousStart, previousEnd, timezone } : { start, end, timezone };
+  return compare
+    ? { start, end, previous_start: previousStart, previous_end: previousEnd, timezone }
+    : { start, end, timezone };
 }
 
 /**
  * One row of a metric's results.
+ *
+ * `previous` is null only when no earlier span was asked for. A span that was counted and found
+ * empty is nought, not nothing: the difference between "we did not look" and "we looked and there
+ * was none" is the difference between no comparison and a fall to zero.
  *
  * `key` is the stable value the row is grouped under — a user's id, a bucket's day, a field's raw
  * value — and is null for the records that belong to nobody. `label` is what a reader sees, and
@@ -55,9 +61,12 @@ export interface MetricRow {
   previous?: number | null;
 }
 
-/** What a metric query answers: its rows, and whether there were more than it would return. */
+/**
+ * What a metric query answers: its rows, and whether there were more than it would return. The
+ * rows are under `results`, as every other list the API answers with is.
+ */
 export interface MetricResult {
-  rows: MetricRow[];
+  results: MetricRow[];
   truncated: boolean;
 }
 

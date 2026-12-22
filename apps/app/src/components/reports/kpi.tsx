@@ -37,12 +37,17 @@ const tones = {
 export function Kpi({ label, results, format, goodWhen }: KpiProps) {
   const row = results[0];
   const value = row?.value ?? null;
+  const previous = row?.previous;
+  const compared = previous !== null && previous !== undefined;
   // Percentages move in points — 24.1% to 26.3% is 2.2 points, not a 9.1% rise. Counts move by
   // how much of themselves they gained or lost.
-  const change =
-    format === 'percent' ? pointChange(value, row?.previous) : percentChange(value, row?.previous);
-  const tone = changeTone(change, goodWhen);
-  const Arrow = change !== null && change > 0 ? ArrowUp : ArrowDown;
+  const change = format === 'percent' ? pointChange(value, previous) : percentChange(value, previous);
+  // Nothing grows by a share of nothing: against a previous of nought there is a change to show
+  // but no percentage to show it as, so the difference itself is shown.
+  const plain = change === null && compared && value !== null ? value - previous : null;
+  const moved = change ?? plain;
+  const tone = changeTone(moved, goodWhen);
+  const Arrow = moved !== null && moved > 0 ? ArrowUp : ArrowDown;
 
   return (
     <Card size="sm">
@@ -53,7 +58,7 @@ export function Kpi({ label, results, format, goodWhen }: KpiProps) {
         <span className="font-heading text-2xl font-semibold tracking-tight tabular-nums">
           {formatValue(value, format)}
         </span>
-        {change === null ? (
+        {moved === null ? (
           <span className="text-xs text-muted-foreground">
             {value === null ? 'No data' : 'No earlier period'}
           </span>
@@ -63,7 +68,12 @@ export function Kpi({ label, results, format, goodWhen }: KpiProps) {
             className={`flex items-center gap-1 text-xs font-medium ${tones[tone]}`}
           >
             <Arrow className="size-3" aria-hidden />
-            {format === 'percent' ? formatPoints(change) : formatValue(Math.abs(change), 'percent')}
+            {change === null
+              ? // A plain difference carries its sign, so it is not read as a percentage without one.
+                `${moved > 0 ? '+' : '−'}${formatValue(Math.abs(moved), 'number')}`
+              : format === 'percent'
+                ? formatPoints(change)
+                : formatValue(Math.abs(change), 'percent')}
             <span className="font-normal text-muted-foreground">vs the period before</span>
           </span>
         )}

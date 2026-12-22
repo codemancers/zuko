@@ -46,8 +46,13 @@ describe('the sample report', () => {
     expect(screen.getByText('30.2%').getAttribute('data-tone')).toBe('bad');
     // Deals won rose, which is what deals won should do.
     expect(screen.getByText('17.2%').getAttribute('data-tone')).toBe('good');
-    // Deals lost has no earlier period; meetings booked has no value at all.
-    expect(screen.getByText('No earlier period')).toBeTruthy();
+    // Deals lost rose from nothing: a change of 18, with no percentage it could be. Deals lost
+    // rising is bad news, and the tile says so without claiming a share of nothing.
+    const lost = screen.getByText('Deals lost').closest('[data-slot="card"]');
+    const change = lost?.querySelector('[data-tone]');
+    expect(change?.getAttribute('data-tone')).toBe('bad');
+    expect(change?.textContent).toContain('+18');
+    expect(change?.textContent).not.toContain('%');
     // Wherever a metric came back empty — the KPI, the unassigned row in the ranking, the
     // owners missing from a table column — it reads as a dash rather than a zero.
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
