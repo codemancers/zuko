@@ -63,7 +63,9 @@ export const salesOverviewState = {
     deals_created: [{ series: 'Deals created', label: 'This month', value: 62, previous: 54 }],
     deals_won: [{ series: 'Deals won', label: 'This month', value: 34, previous: 29 }],
     // Nothing to compare against: this one started being counted this month.
-    deals_lost: [{ series: 'Deals lost', label: 'This month', value: 18 }],
+    // Nothing was lost in the period before, so the change has no percentage to be: 0 to 18 is
+    // a rise of 18, not a rise of any share of nothing.
+    deals_lost: [{ series: 'Deals lost', label: 'This month', value: 18, previous: 0 }],
     // Counted, but nothing came back for the period.
     meetings_booked: [{ series: 'Meetings booked', label: 'This month', value: null }],
     leads_by_month: [

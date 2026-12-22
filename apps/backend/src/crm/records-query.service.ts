@@ -8,6 +8,15 @@ import { holdsSeveralChoices, holdsSeveralMembers, type FieldDef } from './field
 import { idField } from './ids';
 import { assertCan, resolveScopes, visibilitySql } from './permissions';
 import {
+  bucketSql,
+  bucketsSql,
+  instantSql,
+  isDay,
+  isTimeZone,
+  withinSql,
+  type Bucket,
+} from './metrics';
+import {
   OPERATORS,
   choicesOf,
   filterSql,
@@ -93,6 +102,81 @@ function parseSortParam(raw: string | undefined) {
 
 /** Columns that can be counted by member: who is assigned, owns, made or last changed a record. */
 const MEMBER_FACETS = ['assignee', 'owner_id', 'created_by', 'updated_by'];
+
+/** How many groups a metric answers with before it says there were more. */
+const MAX_GROUPS = 1000;
+
+/**
+ * What a metric is asked for. The days have already been worked out by whoever is reading the
+ * report, in their own timezone, so this is told days and a timezone and never a preset. The days
+ * before are taken but not used yet: they are what a comparison will count over.
+ */
+const metricBody = filterBody.extend({
+  /** The date each record is counted under. Defaults to when it was made. */
+  date_field: z.string().min(1).default('created_at'),
+  start: z.string(),
+  end: z.string(),
+  previous_start: z.string().optional(),
+  previous_end: z.string().optional(),
+  timezone: z.string(),
+  /** Count by the values of a field, or by the periods the span is cut into. Neither means a total. */
+  group_by: z.string().min(1).optional(),
+  bucket: z.enum(['day', 'week', 'month']).optional(),
+  /** What the measure is called in the rows that come back. */
+  series: z.string().min(1).optional(),
+});
+
+/** The days and timezone a metric is counted over, once they are known to be real. */
+function readSpan(input: z.infer<typeof metricBody>) {
+  const wrong: { field: string; code: string; message: string }[] = [];
+  const day = (field: 'start' | 'end' | 'previous_start' | 'previous_end', value: string | undefined) => {
+    if (value !== undefined && !isDay(value)) {
+      wrong.push({ field, code: 'INVALID_FIELD', message: `'${value}' is not a day, as YYYY-MM-DD` });
+    }
+  };
+  day('start', input.start);
+  day('end', input.end);
+  day('previous_start', input.previous_start);
+  day('previous_end', input.previous_end);
+  if (!isTimeZone(input.timezone)) {
+    wrong.push({
+      field: 'timezone',
+      code: 'INVALID_FIELD',
+      message: `'${input.timezone}' is not a timezone this system knows`,
+    });
+  }
+  if (isDay(input.start) && isDay(input.end) && input.start > input.end) {
+    wrong.push({ field: 'start', code: 'INVALID_FIELD', message: 'A span cannot end before it begins' });
+  }
+  // One end of a comparison is no use without the other.
+  if ((input.previous_start === undefined) !== (input.previous_end === undefined)) {
+    wrong.push({
+      field: input.previous_start === undefined ? 'previous_start' : 'previous_end',
+      code: 'INVALID_FIELD',
+      message: 'The days to compare against are given as a pair, or not at all',
+    });
+  }
+  if (
+    isDay(input.previous_start) &&
+    isDay(input.previous_end) &&
+    input.previous_start > input.previous_end
+  ) {
+    wrong.push({
+      field: 'previous_start',
+      code: 'INVALID_FIELD',
+      message: 'A span cannot end before it begins',
+    });
+  }
+  if (input.group_by && input.bucket) {
+    wrong.push({
+      field: 'bucket',
+      code: 'INVALID_FIELD',
+      message: 'A metric is counted by a field or by period, not by both',
+    });
+  }
+  if (wrong.length > 0) throw validationFailed(wrong);
+  return input;
+}
 
 @Injectable()
 export class RecordsQueryService {
@@ -335,6 +419,149 @@ export class RecordsQueryService {
         truncated: values.length > 1000,
       };
     });
+  }
+
+
+  /**
+   * How many records there are over a span of days: in total, by the values of a field, or by the
+   * periods the span is cut into. The days arrive worked out, in the reader's timezone, and are
+   * turned into instants against it; everything is counted in UTC, as it is stored. Only records
+   * the caller may read are counted, and every filter a list understands applies here too.
+   */
+  async metrics(ctx: RequestContext, objectName: string, body: unknown) {
+    const input = readSpan(parse(metricBody, body));
+    assertCan(ctx, { record: ['read'] }, 'view records');
+    return this.records.tenant(ctx, async (tx) => {
+      const object = await this.schema.loadObject(tx, ctx, objectName);
+      const instant = instantSql(input.date_field, object.fields);
+      if ('code' in instant) throw validationFailed([instant]);
+
+      const groups = input.filter_groups as FilterGroup[];
+      const scopes = await resolveScopes(tx, ctx, object.id, 'read');
+      const targets = await this.linkTargets(tx, ctx, object, groups);
+      const counted = Prisma.sql`r."organization_id" = ${ctx.organizationId}
+        AND r."object_type_id" = ${object.id} AND r."deleted_at" IS NULL
+        AND ${visibilitySql(ctx, scopes, 'read')}
+        AND ${filterSql(groups, object.fields, targets)}
+        AND ${assignedSql(input.assigned_to === 'me' ? ctx.userId : input.assigned_to)}
+        AND ${ownedSql(input.owned_by === 'me' ? ctx.userId : input.owned_by)}
+        AND ${withinSql(instant, input.start, input.end, input.timezone)}`;
+
+      const series = input.series ?? object.label;
+      if (input.bucket) return this.countByBucket(tx, input, instant, counted, series);
+      if (input.group_by) return this.countByField(tx, ctx, object, input.group_by, counted, series);
+
+      const [{ total }] = await tx.$queryRaw<{ total: bigint }[]>(
+        Prisma.sql`SELECT count(*) AS total FROM object_record r WHERE ${counted}`,
+      );
+      return {
+        results: [{ series, key: null, label: '', value: Number(total) }],
+        truncated: false,
+      };
+    });
+  }
+
+  /** A count per period, every period in the span, so a quiet week is a nought and not a gap. */
+  private async countByBucket(
+    tx: TenantTransaction,
+    input: { bucket?: Bucket; start: string; end: string; timezone: string },
+    instant: Prisma.Sql,
+    counted: Prisma.Sql,
+    series: string,
+  ) {
+    const bucket = input.bucket as Bucket;
+    const periods = await tx.$queryRaw<{ key: string; count: bigint }[]>(Prisma.sql`
+      WITH every_period AS (${bucketsSql(bucket, input.start, input.end, input.timezone)}),
+      counted AS (
+        SELECT ${bucketSql(instant, bucket, input.timezone)} AS key, count(*) AS count
+        FROM object_record r WHERE ${counted} GROUP BY 1)
+      SELECT every_period.key AS key, COALESCE(counted.count, 0) AS count
+      FROM every_period LEFT JOIN counted ON counted.key = every_period.key
+      ORDER BY every_period.key ASC`);
+    return {
+      results: periods.map((period) => ({
+        series,
+        key: period.key,
+        label: period.key,
+        value: Number(period.count),
+      })),
+      truncated: false,
+    };
+  }
+
+  /**
+   * A count per value of a field. A member field counts by who they are, and their name is looked
+   * up to read by; anything else counts by the value itself. Records holding no value count under
+   * a key of null, which is what "Unassigned" is drawn from.
+   */
+  private async countByField(
+    tx: TenantTransaction,
+    ctx: RequestContext,
+    object: ObjectWithFields,
+    path: string,
+    counted: Prisma.Sql,
+    series: string,
+  ) {
+    if (MEMBER_FACETS.includes(path)) {
+      const counts = await tx.$queryRaw<{ id: bigint | null; count: bigint }[]>(
+        path === 'assignee'
+          ? Prisma.sql`
+              SELECT a."user_id" AS id, count(*) AS count FROM object_record r
+              LEFT JOIN LATERAL (
+                SELECT ra."user_id" FROM record_assignment ra
+                WHERE ra."organization_id" = r."organization_id" AND ra."record_id" = r."id"
+              ) a ON TRUE
+              WHERE ${counted} GROUP BY 1 ORDER BY count DESC, id ASC NULLS FIRST LIMIT ${MAX_GROUPS + 1}`
+          : Prisma.sql`
+              SELECT ${Prisma.raw(`r."${path}"`)} AS id, count(*) AS count FROM object_record r
+              WHERE ${counted} GROUP BY 1 ORDER BY count DESC, id ASC NULLS FIRST LIMIT ${MAX_GROUPS + 1}`,
+      );
+      const users = await tx.user.findMany({
+        where: { id: { in: counts.flatMap((entry) => (entry.id === null ? [] : [entry.id])) } },
+        select: { id: true, name: true },
+      });
+      const names = new Map(users.map((user) => [user.id, user.name]));
+      return {
+        results: counts.slice(0, MAX_GROUPS).map((entry) => ({
+          series,
+          key: entry.id === null ? null : String(entry.id),
+          label: entry.id === null ? '' : (names.get(entry.id) ?? String(entry.id)),
+          value: Number(entry.count),
+        })),
+        truncated: counts.length > MAX_GROUPS,
+      };
+    }
+
+    const field = object.fields.find((candidate) => candidate.name === path);
+    if (!field || field.sensitive) {
+      throw validationFailed([
+        { field: path, code: 'INVALID_FIELD', message: 'This field cannot be counted by' },
+      ]);
+    }
+    // A record holding several choices or members counts under each of them.
+    const several = holdsSeveralChoices(field) || holdsSeveralMembers(field);
+    const column = holdsSeveralMembers(field)
+      ? { expr: Prisma.sql`NULL` }
+      : resolveColumn(path, object.fields, 'filter');
+    if ('code' in column) throw validationFailed([column]);
+    const counts = await tx.$queryRaw<{ value: unknown; count: bigint }[]>(Prisma.sql`
+      SELECT ${several ? Prisma.sql`e.value` : column.expr} AS value, count(*) AS count
+      FROM object_record r
+      ${several ? Prisma.sql`LEFT JOIN LATERAL jsonb_array_elements_text(${choicesOf(path)}) AS e(value) ON TRUE` : Prisma.empty}
+      WHERE ${counted}
+      GROUP BY 1 ORDER BY count DESC, value ASC NULLS FIRST LIMIT ${MAX_GROUPS + 1}`);
+    return {
+      results: counts.slice(0, MAX_GROUPS).map((entry) => {
+        const key =
+          entry.value === null
+            ? null
+            : entry.value instanceof Date
+              ? entry.value.toISOString()
+              : String(entry.value);
+        return { series, key, label: key ?? '', value: Number(entry.count) };
+      }),
+      truncated: counts.length > MAX_GROUPS,
+    };
   }
 
   /** Who is assigned to each of these records, as the sheet shows them. */

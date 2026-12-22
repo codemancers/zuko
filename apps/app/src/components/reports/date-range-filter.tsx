@@ -42,7 +42,7 @@ export function DateRangeFilter({ label, value, binding }: DateRangeFilterProps)
   // One reading of the clock for this filter: a named span and the days it offers must agree.
   const [today] = useState(() => new Date());
 
-  const covered = resolvePeriod(period ?? null, today);
+  const covered = resolvePeriod(period ?? null, { now: today });
   const days = spanDays(covered);
   const chosen = isPreset(period) ? period.preset : null;
 
