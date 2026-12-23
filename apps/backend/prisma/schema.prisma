@@ -895,7 +895,7 @@ model Report {
   id             BigInt       @id @default(autoincrement())
   organizationId BigInt       @map("organization_id")
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  /// Only its owner reads or changes it.
+  /// Who made it. Everyone in the organization may read and change it; this gates nothing.
   ownerId        BigInt       @map("owner_id")
   owner          User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   title          String
