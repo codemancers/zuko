@@ -22,8 +22,9 @@ const updateBody = z
 
 /**
  * Saved reports. No create route: a report is written by the agent tool that makes it, through
- * create() here. Only an owner reads or changes their own, and someone else's reads as missing
- * rather than refused.
+ * create() here. Everyone in the organization may read and change any of them; owner_id says who
+ * made it and gates nothing. Tenant isolation is the only rule, and the numbers are still counted
+ * per reader, so the same report shows each person their own records.
  */
 @Injectable()
 export class ReportsService {
@@ -52,9 +53,9 @@ export class ReportsService {
     return content;
   }
 
-  private async own(tx: TenantTransaction, ctx: RequestContext, rawId: string) {
+  private async load(tx: TenantTransaction, ctx: RequestContext, rawId: string) {
     const row = await tx.report.findFirst({
-      where: { id: toId(rawId, 'report'), organizationId: ctx.organizationId, ownerId: ctx.userId },
+      where: { id: toId(rawId, 'report'), organizationId: ctx.organizationId },
     });
     if (!row) throw notFound('No such report');
     return row;
@@ -77,7 +78,7 @@ export class ReportsService {
   }
 
   async get(ctx: RequestContext, rawId: string) {
-    return this.dto(await this.tenant(ctx, (tx) => this.own(tx, ctx, rawId)));
+    return this.dto(await this.tenant(ctx, (tx) => this.load(tx, ctx, rawId)));
   }
 
   /** Content makes a new version; renaming alone does not. */
@@ -85,7 +86,7 @@ export class ReportsService {
     const body = parse(updateBody, input);
     const content = body.content === undefined ? undefined : this.checked(body.content);
     const row = await this.tenant(ctx, async (tx) => {
-      const current = await this.own(tx, ctx, rawId);
+      const current = await this.load(tx, ctx, rawId);
       return tx.report.update({
         where: { id: current.id },
         data: {

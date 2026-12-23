@@ -6,7 +6,6 @@ import { PrismaClient } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { runInTenant, type TenantContext, type TenantTransaction } from '../prisma/tenant-transaction';
 import type { RequestContext } from './context';
-import { CrmError } from './errors';
 import { reportContent, reportIssues, type ReportContent } from './reports';
 import { ReportsService } from './reports.service';
 
@@ -180,12 +179,11 @@ describe.skipIf(!url)('ReportsService', () => {
     expect((await reports.get(ctx(mine), saved.id)).version).toBe('1');
   });
 
-  it('hides someone else’s report rather than refusing it', async () => {
+  it('is read and changed by anyone in the organization, whoever made it', async () => {
     const saved = await save(theirs);
-    for (const act of [() => reports.get(ctx(mine), saved.id), () => reports.update(ctx(mine), saved.id, { title: 'Mine now' })]) {
-      await expect(act()).rejects.toMatchObject({ status: 404 });
-      await expect(act()).rejects.toBeInstanceOf(CrmError);
-    }
+    expect((await reports.get(ctx(mine), saved.id)).title).toBe('Sales overview');
+    const renamed = await reports.update(ctx(mine), saved.id, { title: 'Ours now' });
+    expect(renamed.title).toBe('Ours now');
   });
 
   it('is nothing to read under an id that is not one', async () => {
