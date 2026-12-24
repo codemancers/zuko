@@ -3,15 +3,16 @@ import type { FieldError } from './errors';
 
 /** An element, metric or filter is named like a slug. */
 const KEY = /^[a-z][a-z0-9_-]{0,63}$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 
 /** The named spans a date filter may hold, as apps/app/src/lib/date-ranges.ts resolves them. */
 export const REPORT_PRESETS = ['today', 'yesterday', '7d', '30d', '90d', 'mtd', 'qtd', 'ytd'] as const;
 
 // The name of a span, never the days it means today, so a report read next quarter reads it.
+// Days someone picked stay where they were put, as the two ends the filter holds (DateSpan).
 const period = z.union([
   z.strictObject({ preset: z.enum(REPORT_PRESETS) }),
-  z.strictObject({ start: z.string().regex(DAY), end: z.string().regex(DAY) }),
+  z.strictObject({ min: z.iso.datetime({ offset: true }), max: z.iso.datetime({ offset: true }) }),
 ]);
 
 /** What one number counts. The days, the timezone and a segment's value are sent per read. */
