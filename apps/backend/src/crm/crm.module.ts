@@ -11,6 +11,7 @@ import { AccessService } from './access.service';
 import { ChatsController } from './chats.controller';
 import { ReportsController } from './reports.controller';
 import { ChatsService } from './chats.service';
+import { ReportDataService } from './report-data.service';
 import { ReportsService } from './reports.service';
 import { CommentsController } from './comments.controller';
 import { CommentsService } from './comments.service';
@@ -81,6 +82,7 @@ import { SourcesService } from './sources.service';
     FeedbackService,
     ChatsService,
     ReportsService,
+    ReportDataService,
     { provide: APP_FILTER, useClass: CrmExceptionFilter },
   ],
 })
