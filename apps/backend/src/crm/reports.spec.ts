@@ -41,16 +41,16 @@ describe('reportContent', () => {
 
   it('keeps a period as the name of a span, or as two whole days', () => {
     expect(parsed((c) => (c.filters.period = { preset: 'ytd' })).filters.period).toEqual({ preset: 'ytd' });
-    expect(
-      parsed((c) => (c.filters.period = { start: '2026-01-01', end: '2026-03-31' } as never)).filters.period,
-    ).toEqual({ start: '2026-01-01', end: '2026-03-31' });
+    const picked = { min: '2026-01-01T00:00:00.000Z', max: '2026-03-31T23:59:59.999Z' };
+    expect(parsed((c) => (c.filters.period = picked as never)).filters.period).toEqual(picked);
   });
 
   it.each([
     ['an unknown part', (c: ReturnType<typeof content>) => ((c as Record<string, unknown>).results = {})],
     ['a span that is not a preset', (c: ReturnType<typeof content>) => (c.filters.period = { preset: 'decade' } as never)],
-    ['a day that is not a day', (c: ReturnType<typeof content>) => (c.filters.period = { start: '1 Jan', end: '2026-01-02' } as never)],
-    ['half a custom span', (c: ReturnType<typeof content>) => (c.filters.period = { start: '2026-01-01' } as never)],
+    ['a moment that is not a moment', (c: ReturnType<typeof content>) => (c.filters.period = { min: '1 Jan', max: '2026-01-02T00:00:00.000Z' } as never)],
+    ['half a picked span', (c: ReturnType<typeof content>) => (c.filters.period = { min: '2026-01-01T00:00:00.000Z' } as never)],
+    ['days where the filter writes moments', (c: ReturnType<typeof content>) => (c.filters.period = { start: '2026-01-01', end: '2026-03-31' } as never)],
     ['an element named oddly', (c: ReturnType<typeof content>) => ((c.spec.elements as Record<string, unknown>)['Dashboard!'] = { type: 'Section' })],
     ['a metric with no object', (c: ReturnType<typeof content>) => ((c.metrics as Record<string, unknown>).leads_total = {})],
     ['a metric with an unknown part', (c: ReturnType<typeof content>) => ((c.metrics.leads_total as Record<string, unknown>).start = '2026-01-01')],
