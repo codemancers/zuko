@@ -42,6 +42,7 @@ model User {
   oauthconsents      OauthConsent[]
   recordEnrichments  RecordEnrichment[]
   feedback           Feedback[]
+  reports            Report[]
 
   @@map("user")
 }
@@ -118,6 +119,7 @@ model Organization {
   setup          OrganizationSetup?
   setupRunId     String?            @map("setup_run_id")
   feedback       Feedback[]
+  reports        Report[]
 
   @@map("organization")
 }
@@ -885,4 +887,25 @@ model SheetLayout {
 
   @@index([userId])
   @@map("sheet_layout")
+}
+
+// A saved report: the layout, what each part counts, and what its filters open at. Never the
+// numbers, which are counted again on every open under that reader's own scopes.
+model Report {
+  id             BigInt       @id @default(autoincrement())
+  organizationId BigInt       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Who made it. Everyone in the organization may read and change it; this gates nothing.
+  ownerId        BigInt       @map("owner_id")
+  owner          User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title          String
+  type           String       @default("sales_report")
+  content        Json
+  /// A string in the API, as OpenUI's version is. Every content edit makes a new one.
+  version        Int          @default(1)
+  createdAt      DateTime     @default(dbgenerated("timezone('utc'::text, now())")) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@index([organizationId, ownerId, updatedAt(sort: Desc)])
+  @@map("report")
 }

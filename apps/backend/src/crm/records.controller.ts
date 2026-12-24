@@ -50,6 +50,13 @@ export class RecordsController {
   }
 
   /** Up to 200 records, each with the provider source it came from; see SourcesService. One item failing does not fail the rest. */
+  @Post('metrics')
+  @HttpCode(200)
+  @HarnessAccess('records:read')
+  metrics(@Crm() ctx: RequestContext, @Param('object') object: string, @Body() body: unknown) {
+    return this.queries.metrics(ctx, object, body);
+  }
+
   @Post('batch')
   @HttpCode(200)
   @HarnessAccess('records:write')
